@@ -1,0 +1,133 @@
+{
+  "projectType": "saas",
+  "projectName": "Kairo Learning Platform",
+  "projectDescription": "AI-powered personalized learning platform that transforms academic data and soft skills assessments into dynamic 4-week growth paths for bootcamp students.",
+  "theme": "almond",
+  "primaryColor": "#6366f1",
+  "lightColor": "#818cf8",
+  "darkColor": "#4f46e5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "User Guides",
+            "pages": [
+              "guides/for-coders",
+              "guides/for-team-leaders",
+              "guides/soft-skills-assessment",
+              "guides/learning-plans"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/setup",
+              "deployment/configuration",
+              "deployment/database"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Features",
+        "groups": [
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/ai-learning-plans",
+              "features/soft-skills",
+              "features/analytics-dashboard",
+              "features/risk-detection",
+              "features/progress-tracking"
+            ]
+          },
+          {
+            "group": "AI Capabilities",
+            "pages": [
+              "features/ai/roadmap-generation",
+              "features/ai/exercise-generation",
+              "features/ai/chat-assistant",
+              "features/ai/report-generation"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Node.js API",
+            "pages": [
+              "api/node/auth",
+              "api/node/users",
+              "api/node/diagnostics",
+              "api/node/assignments",
+              "api/node/notifications"
+            ]
+          },
+          {
+            "group": "Python AI API",
+            "pages": [
+              "api/python/roadmap",
+              "api/python/exercises",
+              "api/python/chat",
+              "api/python/reports"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Contributing",
+            "pages": [
+              "development/contributing",
+              "development/tech-stack",
+              "development/project-structure"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "AI-powered personalized 4-week learning plans",
+    "Soft skills assessment and integration",
+    "Real-time analytics dashboard for team leaders",
+    "Automated risk detection for at-risk students",
+    "Hybrid Node.js and Python microservices architecture",
+    "Local LLM integration with Groq",
+    "Progress tracking and evidence submission",
+    "Multi-role support (Coders and Team Leaders)"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/register - User registration",
+    "POST /api/auth/login - User authentication",
+    "POST /api/diagnostic/soft-skills - Submit soft skills assessment",
+    "GET /api/coder/plan - Get personalized learning plan",
+    "POST /api/coder/evidence - Submit activity evidence",
+    "GET /api/tl/dashboard - Team leader analytics dashboard",
+    "POST /generate-plan - AI roadmap generation (Python)",
+    "POST /generate-exercise - AI exercise generation (Python)",
+    "POST /chat/ask - AI chat assistant (Python)",
+    "POST /generate-report - AI report generation (Python)"
+  ]
+}
