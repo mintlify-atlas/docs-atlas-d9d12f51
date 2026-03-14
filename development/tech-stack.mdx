@@ -1,0 +1,453 @@
+---
+title: 'Technology Stack'
+description: 'Complete overview of technologies powering the Kairo Learning Platform'
+icon: 'layer-group'
+---
+
+## Architecture Overview
+
+Kairo uses a **hybrid architecture** combining Node.js for business logic and Python for AI processing. This design separates concerns while maintaining high performance for both web services and machine learning operations.
+
+<CardGroup cols={3}>
+  <Card title="Frontend" icon="browser">
+    Vanilla JavaScript + Bootstrap 5
+  </Card>
+  
+  <Card title="Backend" icon="server">
+    Node.js (Express) + Python (FastAPI)
+  </Card>
+  
+  <Card title="Database" icon="database">
+    PostgreSQL (Supabase)
+  </Card>
+</CardGroup>
+
+## Frontend Technologies
+
+### Core Technologies
+
+<CardGroup cols={2}>
+  <Card title="HTML5" icon="html5">
+    Semantic markup for accessibility and SEO
+  </Card>
+  
+  <Card title="CSS3" icon="css3">
+    Modern styling with custom properties and animations
+  </Card>
+  
+  <Card title="JavaScript (Vanilla)" icon="js">
+    No framework overhead - pure ES6+ JavaScript for fast, lightweight interactions
+  </Card>
+  
+  <Card title="Bootstrap 5" icon="bootstrap">
+    Responsive grid system and UI components for rapid development
+  </Card>
+</CardGroup>
+
+### Frontend Structure
+
+The frontend is organized as a Multi-Page Application (MPA) with separate experiences for Coders and Team Leaders:
+
+```
+frontend/
+├── src/
+│   ├── views/
+│   │   ├── auth/          # Authentication pages
+│   │   │   ├── login.html
+│   │   │   ├── register.html
+│   │   │   └── email-validation.html
+│   │   ├── coder/         # Coder-specific views
+│   │   │   ├── dashboard.html
+│   │   │   ├── profile.html
+│   │   │   ├── assignment.html
+│   │   │   ├── IAtrainer.html
+│   │   │   └── onboarding.html
+│   │   └── tl/            # Team Leader views
+│   │       ├── dashboard.html
+│   │       ├── profile.html
+│   │       ├── group.html
+│   │       ├── assignment.html
+│   │       └── messages.html
+│   ├── core/
+│   │   ├── auth/          # Authentication services
+│   │   │   ├── auth-service.js
+│   │   │   ├── auth-ui.js
+│   │   │   ├── session.js
+│   │   │   ├── validation.js
+│   │   │   └── otp-ui.js
+│   │   ├── utils/         # Utility functions
+│   │   │   ├── theme.js
+│   │   │   ├── transition.js
+│   │   │   ├── i18n.js
+│   │   │   ├── avatarService.js
+│   │   │   └── onboarding-ui.js
+│   │   └── notificationsSSE.js
+│   └── services/
+│       └── onboarding-data.js
+└── assets/
+    ├── css/               # Component-specific styles
+    ├── js/                # Page-specific scripts
+    └── img/               # Images and icons
+```
+
+### Key Frontend Features
+
+- **Server-Side Rendering (SSR)**: EJS templates rendered by Express
+- **Real-time Notifications**: Server-Sent Events (SSE) for live updates
+- **OAuth Integration**: GitHub and Google authentication
+- **Responsive Design**: Mobile-first approach with Bootstrap grid
+- **Theme Support**: Dark/light mode toggle
+- **Internationalization**: Multi-language support (i18n)
+
+## Backend Technologies
+
+### Node.js Backend (API Gateway)
+
+**Version**: Express 5.2.1 (ES6 Modules)
+
+<Accordion title="Core Dependencies">
+  | Package | Version | Purpose |
+  |---------|---------|----------|
+  | `express` | ^5.2.1 | Web framework and routing |
+  | `@supabase/supabase-js` | ^2.98.0 | Database client and auth |
+  | `passport` | ^0.7.0 | Authentication middleware |
+  | `passport-github2` | ^0.1.12 | GitHub OAuth strategy |
+  | `passport-google-oauth20` | ^2.0.0 | Google OAuth strategy |
+  | `express-session` | ^1.19.0 | Session management |
+  | `bcrypt` | ^6.0.0 | Password hashing |
+  | `nodemailer` | ^6.10.1 | Email notifications |
+  | `multer` | ^2.1.1 | File upload handling |
+  | `pg` | ^8.18.0 | PostgreSQL client |
+  | `mongoose` | ^9.3.0 | MongoDB ODM (for secondary data) |
+  | `cors` | ^2.8.6 | Cross-origin resource sharing |
+  | `dotenv` | ^17.3.1 | Environment configuration |
+  | `morgan` | ^1.10.1 | HTTP request logger |
+</Accordion>
+
+#### Backend Node Structure
+
+```
+backend-node/
+├── src/
+│   ├── config/
+│   │   ├── database.js      # PostgreSQL connection
+│   │   ├── mongodb.js       # MongoDB connection
+│   │   ├── passport.js      # OAuth strategies
+│   │   └── supabase.js      # Supabase client
+│   ├── controllers/         # Business logic handlers
+│   │   ├── authControllers.js
+│   │   ├── coderControllers.js
+│   │   ├── tlControllers.js
+│   │   ├── diagnosticControllers.js
+│   │   ├── exerciseControllers.js
+│   │   ├── iaControllers.js
+│   │   ├── profileControllers.js
+│   │   ├── assignmentControllers.js
+│   │   ├── notificationControllers.js
+│   │   └── resourceControllers.js
+│   ├── models/              # Data models
+│   │   ├── user.js
+│   │   ├── plan.js
+│   │   ├── softSkills.js
+│   │   ├── moodleProgress.js
+│   │   ├── feedback.js
+│   │   └── ProfileMetadata.js
+│   ├── routes/              # API endpoints
+│   │   ├── authRoutes.js
+│   │   ├── coderRoutes.js
+│   │   ├── tlRoutes.js
+│   │   ├── diagnosticRoutes.js
+│   │   ├── exerciseRoutes.js
+│   │   ├── iaRoutes.js
+│   │   ├── profileRoutes.js
+│   │   ├── assignmentRoutes.js
+│   │   ├── notificationRoutes.js
+│   │   └── basicRoutes.js
+│   ├── middlewares/
+│   │   └── authMiddlewares.js
+│   ├── services/
+│   │   ├── pythonApiService.js    # Communication with Python backend
+│   │   ├── email.service.js       # Email sending
+│   │   └── notificationService.js # Real-time notifications
+│   ├── utils/
+│   │   ├── helpers.js
+│   │   ├── validators.js
+│   │   └── onboarding-logic.js
+│   └── server.js            # Application entry point
+└── package.json
+```
+
+#### Key Responsibilities
+
+- User authentication and authorization
+- Session management
+- Business logic orchestration
+- Database CRUD operations
+- Email notifications (SMTP)
+- OAuth integration (GitHub, Google)
+- API Gateway to Python microservice
+- Real-time notifications via SSE
+
+### Python Backend (AI Microservice)
+
+**Version**: FastAPI 0.115.0 with Python 3.10+
+
+<Accordion title="Core Dependencies">
+  | Package | Version | Purpose |
+  |---------|---------|----------|
+  | `fastapi` | 0.115.0 | Modern async web framework |
+  | `uvicorn` | 0.30.6 | ASGI server |
+  | `groq` | 1.1.1 | Groq API client for LLM inference |
+  | `sentence-transformers` | 3.0.1 | Text embedding models |
+  | `torch` | 2.4.1 | PyTorch for ML operations |
+  | `pdfplumber` | 0.11.4 | PDF text extraction |
+  | `supabase` | 2.7.4 | Database client |
+  | `pydantic` | 2.9.2 | Data validation |
+  | `python-dotenv` | 1.0.1 | Environment configuration |
+  | `fpdf2` | 2.8.1 | PDF generation |
+  | `numpy` | 1.26.4 | Numerical computing |
+</Accordion>
+
+#### Backend Python Structure
+
+```
+backend-python/
+├── app/
+│   ├── routers/
+│   │   ├── roadmap.py        # Learning plan generation
+│   │   ├── cards.py          # Focus card generation
+│   │   ├── chat.py           # AI chat/tutor
+│   │   ├── reports.py        # TL analytics reports
+│   │   └── exercises.py      # Exercise generation
+│   ├── services/
+│   │   ├── ia_services.py         # Groq LLM integration
+│   │   ├── prompt_builder.py      # Prompt engineering
+│   │   ├── embedding_service.py   # Text embeddings
+│   │   └── supabase_service.py    # Database operations
+│   └── models/
+│       ├── plan_request.py        # Request schemas
+│       └── coder_profile.py       # Data models
+├── main.py                    # FastAPI application
+└── requirements.txt
+```
+
+#### Key Responsibilities
+
+- LLM inference via Groq API
+- Personalized learning plan generation
+- Text embeddings for semantic search
+- Exercise generation and evaluation
+- TL report generation
+- AI chat/tutor functionality
+- PDF processing and generation
+
+## Database
+
+### PostgreSQL (Supabase)
+
+**Version**: PostgreSQL 15+ hosted on Supabase
+
+<CardGroup cols={2}>
+  <Card title="Core Tables" icon="table">
+    - `users` - Coders and Team Leaders
+    - `modules` & `topics` - Academic content
+    - `moodle_progress` - Student progress
+    - `soft_skills_assessment` - Soft skills data
+  </Card>
+  
+  <Card title="AI Tables" icon="brain">
+    - `complementary_plans` - Personalized 6-card system
+    - `plan_activities` - Daily activities
+    - `activity_progress` - Completion tracking
+    - `ai_generation_log` - AI audit trail
+  </Card>
+  
+  <Card title="Communication" icon="comments">
+    - `tl_feedback` - TL messages to coders
+    - `evidence_submissions` - Student work
+    - `risk_flags` - Early warning system
+    - Notification system with `is_read` status
+  </Card>
+  
+  <Card title="Analytics" icon="chart-line">
+    - `ai_reports` - Executive reports for TLs
+    - `v_coder_dashboard` - Dashboard view
+    - `v_coder_risk_analysis` - Risk metrics
+  </Card>
+</CardGroup>
+
+### Database Features
+
+- **Row Level Security (RLS)**: Fine-grained access control
+- **Custom Enums**: `role_enum`, `risk_level_enum`, `ai_agent_enum`
+- **Indexes**: Optimized queries on email, clan_id, role, priority_level
+- **Views**: Pre-computed dashboard and analytics data
+- **Migrations**: Version-controlled schema changes
+
+### Database Structure
+
+```
+database/
+├── schema.sql              # Complete table definitions
+├── rls_policies.sql        # Security policies
+├── migrations/             # Schema version control
+│   ├── 001_add_clans_and_priority_and_notifications.sql
+│   ├── 002_add_raw_answers_to_soft_skills.sql
+│   └── 005_create_user_profiles.sql
+├── seeds/
+│   └── users.sql           # Sample data
+└── README.md               # Database documentation
+```
+
+## AI & Machine Learning
+
+### Language Model
+
+<Card title="Qwen2.5-7B-Instruct (via Groq)" icon="microchip">
+  - **Provider**: Groq Cloud API
+  - **Model**: `llama-3.3-70b-versatile` (configurable)
+  - **Use Cases**: 
+    - Personalized learning plan generation
+    - Exercise creation
+    - TL report generation
+    - AI chat/tutor responses
+  - **Orchestration**: LangChain for prompt management and JSON validation
+</Card>
+
+### Embeddings Model
+
+<Card title="all-MiniLM-L6-v2" icon="vector-square">
+  - **Provider**: Sentence Transformers
+  - **Dimensions**: 384
+  - **Use Cases**:
+    - Semantic search in learning resources
+    - Content similarity matching
+    - Intelligent resource recommendations
+  - **Normalization**: Cosine similarity via dot product
+</Card>
+
+### AI Agent Types
+
+Kairo uses specialized AI agents for different tasks:
+
+- **Roadmap Agent**: Generates 4-week personalized learning plans
+- **Exercise Agent**: Creates practice problems with solutions
+- **Report Agent**: Analyzes coder performance for TLs
+- **Chat Agent**: Provides real-time learning assistance
+- **Card Agent**: Generates focus cards with priority levels
+
+## Development Tools
+
+<CardGroup cols={2}>
+  <Card title="Package Management" icon="box">
+    - **Node.js**: npm
+    - **Python**: pip with virtual environments
+  </Card>
+  
+  <Card title="Development Server" icon="circle-play">
+    - **Backend Node**: nodemon (^3.1.14)
+    - **Backend Python**: uvicorn with --reload
+    - **Frontend**: VS Code Live Server or serve
+  </Card>
+  
+  <Card title="API Testing" icon="vial">
+    - Health endpoints at `/api/health` and `/health`
+    - Built-in FastAPI docs at `/docs`
+    - Morgan logging for HTTP requests
+  </Card>
+  
+  <Card title="Version Control" icon="code-branch">
+    - **Git**: Source control
+    - **GitHub**: Repository hosting
+    - Issues and PR workflow
+  </Card>
+</CardGroup>
+
+## Security
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="shield-halved">
+    - Passport.js strategies
+    - GitHub OAuth 2.0
+    - Google OAuth 2.0
+    - Email/password with bcrypt
+  </Card>
+  
+  <Card title="Session Management" icon="clock">
+    - Express sessions
+    - HTTP-only cookies
+    - 24-hour session lifetime
+    - CSRF protection
+  </Card>
+  
+  <Card title="Database Security" icon="lock">
+    - Row Level Security (RLS)
+    - Role-based access control
+    - Prepared statements (SQL injection prevention)
+    - Service keys for backend operations
+  </Card>
+  
+  <Card title="API Security" icon="shield">
+    - CORS configuration
+    - Rate limiting (planned)
+    - Environment variable protection
+    - API key authentication for AI services
+  </Card>
+</CardGroup>
+
+## Deployment Considerations
+
+### Environment Modes
+
+- **Development**: Local servers with hot reload
+- **Production**: Optimized builds with secure cookies and CORS
+
+### Port Configuration
+
+- **Node.js Backend**: 3000 (configurable via `PORT`)
+- **Python Backend**: 8000 (configurable via `PORT`)
+- **Frontend**: 5500 (Live Server default)
+
+### External Services
+
+- **Supabase**: PostgreSQL hosting and auth
+- **Groq**: LLM API (requires `GROQ_API_KEY`)
+- **SMTP**: Email delivery (Gmail recommended)
+- **GitHub/Google**: OAuth providers
+
+## Technology Choices Rationale
+
+<Accordion title="Why Vanilla JavaScript?">
+  Vanilla JavaScript provides:
+  - Zero build step for rapid development
+  - Smaller bundle sizes
+  - Direct browser compatibility
+  - Perfect for the MPA architecture
+  - Easier onboarding for bootcamp students
+</Accordion>
+
+<Accordion title="Why Hybrid Node.js + Python?">
+  The hybrid architecture leverages:
+  - **Node.js**: Excellent for I/O operations, web APIs, and real-time features
+  - **Python**: Superior ML/AI ecosystem with sentence-transformers, PyTorch, and FastAPI
+  - Clear separation of concerns
+  - Independent scaling of web and AI services
+</Accordion>
+
+<Accordion title="Why PostgreSQL over NoSQL?">
+  PostgreSQL provides:
+  - Strong data consistency requirements
+  - Complex relational data (users, plans, activities, progress)
+  - ACID compliance for educational records
+  - Powerful RLS for security
+  - Rich querying with views and CTEs
+</Accordion>
+
+<Accordion title="Why Groq for LLM?">
+  Groq offers:
+  - Ultra-fast inference speeds
+  - Cost-effective API pricing
+  - OpenAI-compatible SDK
+  - Support for open-source models
+  - Reliable uptime and performance
+</Accordion>

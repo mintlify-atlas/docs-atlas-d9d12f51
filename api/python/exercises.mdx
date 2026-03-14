@@ -1,0 +1,508 @@
+---
+title: "AI Exercises"
+description: "Generate and submit personalized coding exercises tailored to learning plans"
+---
+
+## Overview
+
+The Exercises API generates adaptive coding exercises based on learning plan activities. Exercises are cached per plan day, adapt to learning styles and soft skills, and support multiple programming languages.
+
+## Generate Exercise
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.riwi.io/generate-exercise \
+  -H "Content-Type: application/json" \
+  -d '{
+    "coder_id": 42,
+    "plan_id": 156,
+    "day_number": 3,
+    "week_number": 1,
+    "topic": "SQL JOINs y relaciones entre tablas",
+    "description": "Practica consultas con INNER JOIN y LEFT JOIN",
+    "difficulty": "intermediate",
+    "module_name": "Bases de Datos",
+    "language": "sql"
+  }'
+```
+
+```python Python
+import requests
+
+response = requests.post(
+    "https://api.kairo.riwi.io/generate-exercise",
+    json={
+        "coder_id": 42,
+        "plan_id": 156,
+        "day_number": 3,
+        "week_number": 1,
+        "topic": "SQL JOINs y relaciones entre tablas",
+        "difficulty": "intermediate",
+        "module_name": "Bases de Datos"
+    }
+)
+
+exercise = response.json()["exercise"]
+print(f"Title: {exercise['title']}")
+print(f"Cached: {response.json()['cached']}")
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 - Success (New)
+{
+  "success": true,
+  "cached": false,
+  "exercise": {
+    "id": 89,
+    "title": "Consultas con INNER JOIN - Sistema de Biblioteca",
+    "description": "Construye consultas SQL que relacionen las tablas de libros, autores y préstamos usando INNER JOIN y LEFT JOIN.",
+    "language": "sql",
+    "difficulty": "intermediate",
+    "topic": "SQL JOINs y relaciones entre tablas",
+    "starter_code": "-- Esquema de la base de datos\nCREATE TABLE authors (\n  id SERIAL PRIMARY KEY,\n  name VARCHAR(100)\n);\n\nCREATE TABLE books (\n  id SERIAL PRIMARY KEY,\n  title VARCHAR(200),\n  author_id INTEGER REFERENCES authors(id)\n);\n\n-- Escribe tu consulta aquí\nSELECT ",
+    "solution": "SELECT books.title, authors.name\nFROM books\nINNER JOIN authors ON books.author_id = authors.id\nWHERE authors.name LIKE '%García%';",
+    "expected_output": "Lista de títulos de libros con sus autores, filtrando por autores que contengan 'García' en su nombre",
+    "hints": [
+      "Usa INNER JOIN para conectar books con authors usando author_id",
+      "La cláusula ON especifica la condición de unión entre las tablas",
+      "Agrega WHERE para filtrar por nombre de autor"
+    ]
+  }
+}
+```
+
+```json 200 - Success (Cached)
+{
+  "success": true,
+  "cached": true,
+  "exercise": {
+    "id": 89,
+    "title": "Consultas con INNER JOIN - Sistema de Biblioteca",
+    "description": "Construye consultas SQL...",
+    "language": "sql",
+    "difficulty": "intermediate",
+    "topic": "SQL JOINs y relaciones entre tablas",
+    "starter_code": "-- Esquema...",
+    "solution": "SELECT books.title...",
+    "expected_output": "Lista de títulos...",
+    "hints": ["...", "...", "..."]
+  }
+}
+```
+
+```json 200 - Fallback (AI Error)
+{
+  "success": false,
+  "cached": false,
+  "exercise": {
+    "title": "Ejercicio: SQL JOINs",
+    "description": "Ejercicio temporalmente no disponible: parse error",
+    "language": "sql",
+    "difficulty": "intermediate",
+    "topic": "SQL JOINs y relaciones entre tablas",
+    "starter_code": "-- Ejercicio: SQL JOINs\n-- Escribe tu consulta aquí\nSELECT \n",
+    "solution": "",
+    "expected_output": "Ver con tu TL",
+    "hints": ["Consulta la documentación oficial del tema."],
+    "status": "fallback"
+  }
+}
+```
+</ResponseExample>
+
+### Request Body
+
+<ParamField body="coder_id" type="integer" required>
+  Unique identifier for the coder.
+</ParamField>
+
+<ParamField body="plan_id" type="integer" required>
+  ID of the active learning plan.
+</ParamField>
+
+<ParamField body="day_number" type="integer" required>
+  Day number within the plan (1-20 for a 4-week plan).
+</ParamField>
+
+<ParamField body="week_number" type="integer" required>
+  Week number within the plan (1-4).
+</ParamField>
+
+<ParamField body="topic" type="string" required>
+  Topic from the day's technical activity.
+</ParamField>
+
+<ParamField body="description" type="string" default="">
+  Additional context from the technical activity description.
+</ParamField>
+
+<ParamField body="difficulty" type="string" default="intermediate">
+  Exercise difficulty level:
+  - `beginner`
+  - `intermediate`
+  - `advanced`
+</ParamField>
+
+<ParamField body="module_name" type="string" default="Bases de Datos">
+  Module name used to detect programming language if not specified.
+</ParamField>
+
+<ParamField body="language" type="string">
+  Programming language for the exercise. Auto-detected from `module_name` if not provided:
+  - `sql` - PostgreSQL syntax
+  - `python` - Python 3
+  - `javascript` - Vanilla JS
+  - `html` - HTML5 + CSS
+</ParamField>
+
+### Response Fields
+
+<ResponseField name="success" type="boolean">
+  Whether generation succeeded. `false` if fallback was used.
+</ResponseField>
+
+<ResponseField name="cached" type="boolean">
+  Whether the exercise was retrieved from cache. Exercises are cached by `(plan_id, day_number)` using a `UNIQUE` constraint.
+</ResponseField>
+
+<ResponseField name="exercise" type="object">
+  The generated or cached exercise.
+  
+  <Expandable title="Exercise Object">
+    <ResponseField name="exercise.id" type="integer">
+      Database ID of the exercise (only present in cached/saved exercises).
+    </ResponseField>
+    
+    <ResponseField name="exercise.title" type="string">
+      Concrete, actionable exercise title.
+    </ResponseField>
+    
+    <ResponseField name="exercise.description" type="string">
+      Full exercise prompt adapted to the coder's learning style:
+      - **Visual**: Uses analogies and describes expected visual results
+      - **Kinestésico**: Direct, action-oriented prompts
+      - **Lector/Escritor**: Includes context and documentation references
+      - **Auditivo**: Conversational explanation style
+      - **Mixto**: Combined approach
+    </ResponseField>
+    
+    <ResponseField name="exercise.language" type="string">
+      Programming language: `sql`, `python`, `javascript`, or `html`.
+    </ResponseField>
+    
+    <ResponseField name="exercise.difficulty" type="string">
+      Difficulty level: `beginner`, `intermediate`, or `advanced`.
+    </ResponseField>
+    
+    <ResponseField name="exercise.topic" type="string">
+      Technical topic being practiced.
+    </ResponseField>
+    
+    <ResponseField name="exercise.starter_code" type="string">
+      Initial code that the coder modifies. Always executable and self-contained:
+      - **SQL**: Includes `CREATE TABLE` schema
+      - **Python**: Includes function signature and docstring
+      - **JavaScript**: Includes function with guide comments
+      - **HTML**: Includes base structure
+    </ResponseField>
+    
+    <ResponseField name="exercise.solution" type="string">
+      Complete, correct solution to the exercise.
+    </ResponseField>
+    
+    <ResponseField name="exercise.expected_output" type="string">
+      Description of the correct result (not necessarily exact values).
+    </ResponseField>
+    
+    <ResponseField name="exercise.hints" type="array">
+      Progressive hints adapted to coder's autonomy level:
+      - **Autonomy ≤ 2**: 3 detailed, progressive hints
+      - **Autonomy = 3**: 2 concise hints
+      - **Autonomy ≥ 4**: 1 subtle hint
+    </ResponseField>
+    
+    <ResponseField name="exercise.status" type="string">
+      Only present in fallback exercises. Value: `"fallback"`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Submit Exercise Solution
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.riwi.io/exercise/89/submit \
+  -H "Content-Type: application/json" \
+  -d '{
+    "coder_id": 42,
+    "code": "SELECT books.title, authors.name\nFROM books\nINNER JOIN authors ON books.author_id = authors.id;"
+  }'
+```
+
+```python Python
+import requests
+
+response = requests.post(
+    "https://api.kairo.riwi.io/exercise/89/submit",
+    json={
+        "coder_id": 42,
+        "code": """SELECT books.title, authors.name
+        FROM books
+        INNER JOIN authors ON books.author_id = authors.id;"""
+    }
+)
+
+print(f"Submission ID: {response.json()['submission_id']}")
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 - Success
+{
+  "success": true,
+  "submission_id": 234
+}
+```
+
+```json 400 - Missing Data
+{
+  "detail": "coder_id y code son requeridos."
+}
+```
+</ResponseExample>
+
+### Path Parameters
+
+<ParamField path="exercise_id" type="integer" required>
+  ID of the exercise being submitted.
+</ParamField>
+
+### Request Body
+
+<ParamField body="coder_id" type="integer" required>
+  ID of the coder submitting the solution.
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  Code solution written by the coder. Cannot be empty.
+</ParamField>
+
+### Response Fields
+
+<ResponseField name="success" type="boolean">
+  Always `true` on successful submission.
+</ResponseField>
+
+<ResponseField name="submission_id" type="integer">
+  Database ID of the saved submission.
+</ResponseField>
+
+## Exercise Generation Flow
+
+1. **Check cache** - Query `exercises` table for existing exercise with `(plan_id, day_number)`
+2. **Return cached** - If found, return immediately (no AI call)
+3. **Fetch coder profile** - Get soft skills and coder info from Supabase
+4. **Detect language** - Auto-detect from `module_name` if not provided
+5. **Build context** - Combine all inputs into context object
+6. **Generate prompt** - Use `build_exercise_prompt()` with learning style adaptation
+7. **Call Groq API** with `llama-3.3-70b-versatile`:
+   - Temperature: 0.6
+   - Max tokens: 2048
+   - Response format: JSON object
+8. **Parse response** - Extract and validate JSON
+9. **Save to cache** - Insert into `exercises` table (UNIQUE constraint prevents duplicates)
+10. **Log generation** - Record in `ai_generation_log`
+11. **Return exercise**
+
+## Language Detection
+
+If `language` is not provided, it's auto-detected from `module_name`:
+
+<CodeGroup>
+```python Language Mapping
+MODULE_LANGUAGE = {
+    "python":          "python",
+    "html":            "html",
+    "html/css":        "html",
+    "css":             "html",
+    "javascript":      "javascript",
+    "js":              "javascript",
+    "base de datos":   "sql",
+    "bases de datos":  "sql",
+    "sql":             "sql",
+    "database":        "sql"
+}
+
+def _detect_language(module_name: str) -> str:
+    name = (module_name or "").lower().strip()
+    for key, lang in MODULE_LANGUAGE.items():
+        if key in name:
+            return lang
+    return "sql"  # Default fallback
+```
+</CodeGroup>
+
+## Fallback Exercises
+
+If AI generation fails, a safe fallback exercise is returned:
+
+<CodeGroup>
+```python Fallback Generation
+def _fallback_exercise(language: str, topic: str, reason: str) -> dict:
+    starters = {
+        "sql":        f"-- Ejercicio: {topic}\n-- Escribe tu consulta aquí\nSELECT \n",
+        "python":     f"# Ejercicio: {topic}\ndef solve():\n    pass\n",
+        "javascript": f"// Ejercicio: {topic}\nfunction solve() {{\n  // tu código aquí\n}}\n",
+        "html":       f"<!-- Ejercicio: {topic} -->\n<!DOCTYPE html>\n<html>\n<body>\n\n</body>\n</html>\n"
+    }
+    return {
+        "title":           f"Ejercicio: {topic}",
+        "description":     f"Ejercicio temporalmente no disponible: {reason}",
+        "language":        language,
+        "difficulty":      "intermediate",
+        "topic":           topic,
+        "starter_code":    starters.get(language, f"// {topic}\n"),
+        "solution":        "",
+        "expected_output": "Ver con tu TL",
+        "hints":           ["Consulta la documentación oficial del tema."],
+        "status":          "fallback"
+    }
+```
+</CodeGroup>
+
+## Adaptation to Soft Skills
+
+### Autonomy Adaptation
+
+Number of hints varies based on autonomy score (1-5):
+
+| Autonomy Score | Hints Provided | Style |
+|----------------|----------------|-------|
+| 1-2 (Low) | 3 hints | Detailed and progressive |
+| 3 (Medium) | 2 hints | Concise |
+| 4-5 (High) | 1 hint | Subtle, coder discovers rest |
+
+### Problem Solving Adaptation
+
+Starter code includes comments based on problem-solving skill:
+
+- **Score ≤ 2**: Includes guide comments in `starter_code`
+- **Score > 2**: Clean starter code without hints
+
+### Learning Style Adaptation
+
+<AccordionGroup>
+  <Accordion title="Visual">
+    Exercise descriptions use visual analogies and describe expected results visually.
+  </Accordion>
+  
+  <Accordion title="Kinestésico">
+    Direct, action-oriented prompts: "Write X that does Y." No theory.
+  </Accordion>
+  
+  <Accordion title="Lector/Escritor">
+    Includes context and brief references to official documentation.
+  </Accordion>
+  
+  <Accordion title="Auditivo">
+    Describes the problem conversationally, as if explaining verbally.
+  </Accordion>
+  
+  <Accordion title="Mixto">
+    Combines brief context with expected result description.
+  </Accordion>
+</AccordionGroup>
+
+## Language-Specific Rules
+
+### SQL Exercises
+
+- Uses **PostgreSQL syntax**
+- `starter_code` includes `CREATE TABLE` schema for self-contained execution
+- `solution` is a valid, executable query
+
+### Python Exercises
+
+- No external dependencies
+- `starter_code` includes function signature and docstring
+- `solution` completes the function with real implementation
+
+### JavaScript Exercises
+
+- Vanilla JS, no frameworks
+- `starter_code` includes function with guide comments
+- `solution` completes logic with clean, readable code
+
+### HTML Exercises
+
+- HTML5 + inline CSS or `<style>` tag
+- `starter_code` includes base structure
+- `solution` completes the requested design
+
+## AI Model Configuration
+
+<CodeGroup>
+```python Groq Client
+from groq import Groq
+import os
+
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+response = client.chat.completions.create(
+    model="llama-3.3-70b-versatile",
+    messages=[
+        {
+            "role": "system",
+            "content": (
+                "Eres Kairo, el evaluador técnico de Riwi. "
+                "Respondes ÚNICAMENTE con JSON válido. Sin texto adicional ni markdown."
+            )
+        },
+        {"role": "user", "content": prompt}
+    ],
+    temperature=0.6,
+    max_tokens=2048,
+    response_format={"type": "json_object"}
+)
+
+raw_text = response.choices[0].message.content
+```
+</CodeGroup>
+
+## Database Schema
+
+### Exercises Table
+
+```sql
+CREATE TABLE exercises (
+  id SERIAL PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES learning_plans(id),
+  coder_id INTEGER NOT NULL REFERENCES users(id),
+  day_number INTEGER NOT NULL,
+  exercise JSONB NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(plan_id, day_number)  -- Cache key
+);
+```
+
+### Submissions Table
+
+```sql
+CREATE TABLE exercise_submissions (
+  id SERIAL PRIMARY KEY,
+  exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+  coder_id INTEGER NOT NULL REFERENCES users(id),
+  code TEXT NOT NULL,
+  submitted_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+## Notes
+
+- Exercises are **permanently cached** per `(plan_id, day_number)`
+- The same day in the same plan always returns the same exercise
+- Submissions are saved but **not auto-graded** - Team Leaders review them
+- Exercises are designed to be solvable in **20-30 minutes**
+- All generation attempts are logged for monitoring
+- Fallback exercises ensure the system never blocks coder progress

@@ -1,0 +1,484 @@
+---
+title: AI Report Generation
+description: Automated analytics reports for Team Leaders with risk detection and actionable recommendations
+icon: file-chart-column
+---
+
+Kairo generates comprehensive AI-powered reports for Team Leaders to monitor coder performance, identify risks, and receive data-driven recommendations. The system supports multiple report targets and includes both AI-generated insights and data-driven PDFs.
+
+## Report Types
+
+The system supports three report target levels defined in the database schema:
+
+```sql
+-- From schema.sql:53
+CREATE TYPE report_target_enum AS ENUM ('coder', 'clan', 'cohort');
+```
+
+<CardGroup cols={3}>
+  <Card title="Coder" icon="user">
+    Individual performance analysis with personalized recommendations
+  </Card>
+  <Card title="Clan" icon="users">
+    Team-level analytics for a specific clan (Turing, Tesla, McCarthy)
+  </Card>
+  <Card title="Cohort" icon="users-rectangle">
+    Cross-clan analysis for an entire cohort of coders
+  </Card>
+</CardGroup>
+
+## AI Agents
+
+Three specialized AI agents handle different aspects of reporting:
+
+```sql
+-- From schema.sql:55
+CREATE TYPE ai_agent_enum AS ENUM ('learning_plan', 'report_generator', 'risk_detector');
+```
+
+<CardGroup cols={3}>
+  <Card title="learning_plan" icon="route">
+    Generates personalized 4-week learning roadmaps
+  </Card>
+  <Card title="report_generator" icon="file-chart-column">
+    Creates analytical reports with insights and recommendations
+  </Card>
+  <Card title="risk_detector" icon="triangle-exclamation">
+    Identifies coders at risk based on performance and engagement
+  </Card>
+</CardGroup>
+
+## AI Report Generation
+
+The primary AI reporting endpoint generates analytical insights for Team Leaders.
+
+### API Usage
+
+```bash
+POST /generate-report
+Content-Type: application/json
+
+{
+  "clan": "Turing",
+  "tl_id": 7,
+  "total_coders": 24,
+  "average_score": 72.3,
+  "high_risk_count": 3,
+  "top_struggling_topics": ["JOINs", "Subqueries", "Window Functions"],
+  "soft_skills_summary": {
+    "autonomy": 3.2,
+    "time_management": 2.8,
+    "problem_solving": 3.5,
+    "communication": 3.1,
+    "teamwork": 3.7
+  }
+}
+```
+
+### Request Schema
+
+```python
+# From reports.py:32-39
+class ReportRequest(BaseModel):
+    clan:                  str
+    tl_id:                 int
+    total_coders:          int
+    average_score:         float
+    high_risk_count:       int
+    top_struggling_topics: list[str] = []
+    soft_skills_summary:   dict = {}
+```
+
+### Response Structure
+
+```json
+{
+  "success": true,
+  "report": {
+    "report_title": "Clan Turing — Performance Report",
+    "generated_date": "March 14, 2026",
+    "risk_level": "medium",
+    "summary": "The clan shows solid progress with an average score of 72.3/100. 3 coders are flagged as high/critical risk due to low autonomy and struggling with SQL joins. Time management scores (2.8/5) indicate need for structured time-boxing exercises.",
+    "risks": "Primary concern: 3 high-risk coders with autonomy scores below 2.5 and consistent low performance on technical assessments. The clan struggles particularly with JOINs and Subqueries — foundational concepts for the Database module. Without intervention, these coders may fall behind in upcoming weeks.",
+    "recommendations": "Implement mandatory pair programming sessions for high-risk coders. Schedule daily stand-ups to improve time management. Create a JOIN workshop with hands-on exercises using real-world datasets. Assign peer mentors from higher-performing coders to support struggling students.",
+    "action_items": [
+      "Schedule 1-on-1s with the 3 high-risk coders this week",
+      "Create a supplementary JOIN tutorial with visual diagrams",
+      "Implement daily Pomodoro check-ins for time management",
+      "Pair each struggling coder with a high-autonomy peer mentor",
+      "Run a clan-wide debugging workshop focused on SQL errors"
+    ]
+  }
+}
+```
+
+## AI Prompt Construction
+
+The system uses a detailed prompt to guide the LLM:
+
+```python
+# From reports.py:50-76
+prompt = f"""
+You are an educational data analyst for Riwi coding bootcamp.
+Write a professional report for the Team Leader of clan '{req.clan}'.
+
+DATA:
+- Total coders: {req.total_coders}
+- Average score: {req.average_score:.1f}/100
+- High/critical risk coders: {req.high_risk_count}
+- Top struggling topics: {', '.join(req.top_struggling_topics) if req.top_struggling_topics else 'None reported'}
+- Soft skills averages: {json.dumps(req.soft_skills_summary) if req.soft_skills_summary else 'Not available'}
+
+Write 3 sections:
+1. Current state summary
+2. Main risks and concerns
+3. Concrete recommendations (3-5 action items)
+
+Return ONLY valid JSON with no markdown, no backticks:
+{{
+    "report_title": "Clan {req.clan} — Performance Report",
+    "generated_date": "{datetime.now().strftime('%B %d, %Y')}",
+    "risk_level": "low|medium|high|critical",
+    "summary": "paragraph about current state",
+    "risks": "paragraph about risks",
+    "recommendations": "paragraph about what the TL should do",
+    "action_items": ["item 1", "item 2", "item 3"]
+}}
+"""
+```
+
+### LLM Configuration
+
+```python
+# From reports.py:78-86
+completion = groq_client.chat.completions.create(
+    model=os.getenv("MODEL_NAME", "llama-3.3-70b-versatile"),
+    messages=[
+        {"role": "system", "content": "You are an educational analyst. Respond only with valid JSON, no markdown."},
+        {"role": "user",   "content": prompt},
+    ],
+    max_tokens=1000,
+    temperature=0.6,
+)
+```
+
+- **Model**: `llama-3.3-70b-versatile` (same as roadmaps and exercises)
+- **Temperature**: 0.6 (focused, professional tone)
+- **Max tokens**: 1,000 (sufficient for detailed 3-section report)
+- **System prompt**: Enforces educational analyst role and JSON output
+
+## Database Persistence
+
+Generated reports are saved to the `ai_reports` table:
+
+```sql
+-- From schema.sql:317-326
+CREATE TABLE ai_reports (
+  id SERIAL PRIMARY KEY,
+  target_type report_target_enum NOT NULL,
+  target_id INT NOT NULL,
+  summary_text TEXT NOT NULL,
+  risk_level risk_level_enum,
+  recommendations TEXT,
+  generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  viewed_by_tl BOOLEAN DEFAULT FALSE
+);
+```
+
+```python
+# From reports.py:95-104
+supabase.table("ai_reports").insert({
+    "target_type":     "clan",
+    "target_id":       req.tl_id,
+    "summary_text":    report.get("summary", ""),
+    "risk_level":      report.get("risk_level", "medium"),
+    "recommendations": report.get("recommendations", ""),
+    "clan_id":         req.clan,
+    "viewed_by_tl":    False,
+}).execute()
+```
+
+### Generation Logging
+
+Every report generation is audited:
+
+```python
+# From reports.py:106-113
+supabase.table("ai_generation_log").insert({
+    "agent_type":     "report_generator",
+    "input_payload":  {"clan": req.clan, "total_coders": req.total_coders},
+    "output_payload": report,
+    "model_name":     os.getenv("MODEL_NAME", "llama-3.3-70b-versatile"),
+    "success":        True,
+}).execute()
+```
+
+## Risk Levels
+
+Reports classify overall clan health using the `risk_level_enum`:
+
+```sql
+-- From schema.sql:51
+CREATE TYPE risk_level_enum AS ENUM ('low', 'medium', 'high');
+```
+
+<CardGroup cols={3}>
+  <Card title="Low" icon="circle-check" color="#00D26A">
+    Average score greater than 80, less than 10% high-risk coders, strong soft skills
+  </Card>
+  <Card title="Medium" icon="circle-exclamation" color="#FFA500">
+    Average score 60-80, 10-25% high-risk coders, some soft skill gaps
+  </Card>
+  <Card title="High" icon="triangle-exclamation" color="#FF0000">
+    Average score less than 60, greater than 25% high-risk coders, critical interventions needed
+  </Card>
+</CardGroup>
+
+## PDF Report Generation
+
+In addition to AI insights, the system generates data-driven PDF reports using **fpdf2**.
+
+### API Usage
+
+```bash
+GET /generate-pdf/Turing
+```
+
+Returns a PDF file: `clan_Turing_report.pdf`
+
+### Implementation
+
+```python
+# From reports.py:129-174
+@router.get("/generate-pdf/{clan}")
+async def generate_clan_pdf(clan: str):
+    """
+    Called by Node.js: GET /generate-pdf/{clan}
+    No AI needed here — pure data + PDF build.
+    """
+    _, supabase = _get_clients()
+
+    try:
+        # Fetch all coders in the clan
+        coders_result = supabase.table("users") \
+            .select("id, full_name, email, first_login") \
+            .eq("clan", clan) \
+            .eq("role", "coder") \
+            .execute()
+
+        coders = coders_result.data or []
+        if not coders:
+            raise HTTPException(status_code=404, detail=f"No coders found in clan '{clan}'")
+
+        coder_ids = [c["id"] for c in coders]
+
+        # Fetch soft skills for all coders
+        skills_result = supabase.table("soft_skills_assessment") \
+            .select("coder_id, autonomy, time_management, problem_solving, communication, teamwork, learning_style") \
+            .in_("coder_id", coder_ids) \
+            .execute()
+        skills_map = {s["coder_id"]: s for s in (skills_result.data or [])}
+
+        # Fetch Moodle progress for all coders
+        progress_result = supabase.table("moodle_progress") \
+            .select("coder_id, average_score, current_week") \
+            .in_("coder_id", coder_ids) \
+            .execute()
+        progress_map = {p["coder_id"]: p for p in (progress_result.data or [])}
+
+        pdf_bytes = _build_pdf(clan, coders, skills_map, progress_map)
+
+        return StreamingResponse(
+            io.BytesIO(pdf_bytes),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename=clan_{clan}_report.pdf"}
+        )
+```
+
+### PDF Structure
+
+The generated PDF includes:
+
+1. **Header**: Clan name and generation date
+2. **Overview Section**:
+   - Total coders
+   - Average score across all coders
+   - Diagnostics completion rate
+3. **Coder Profiles**: Detailed breakdown for each coder:
+   - Full name and email
+   - Current average score and week
+   - Soft skills scores (autonomy, time management, problem solving, communication, teamwork)
+   - Learning style
+   - Diagnostic completion status
+
+### PDF Builder
+
+```python
+# From reports.py:177-245
+def _build_pdf(clan: str, coders: list, skills_map: dict, progress_map: dict) -> bytes:
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    # Header
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.set_fill_color(109, 40, 217)  # Riwi purple
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(0, 14, f"  Clan {clan.upper()} — Performance Report", fill=True, ln=True)
+
+    pdf.set_text_color(100, 100, 100)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 8, f"  Generated by Kairo AI · {datetime.now().strftime('%B %d, %Y')}", ln=True)
+    pdf.ln(6)
+
+    # Overview statistics
+    scores = [progress_map.get(c["id"], {}).get("average_score", 0) for c in coders]
+    avg    = sum(scores) / len(scores) if scores else 0
+    assessed = sum(1 for c in coders if c["id"] in skills_map)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.set_text_color(30, 30, 30)
+    pdf.cell(0, 8, "Overview", ln=True)
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(0, 7, f"Total coders: {len(coders)}", ln=True)
+    pdf.cell(0, 7, f"Average score: {avg:.1f}/100", ln=True)
+    pdf.cell(0, 7, f"Diagnostics completed: {assessed}/{len(coders)}", ln=True)
+    pdf.ln(6)
+
+    # Individual coder profiles
+    for coder in coders:
+        # ... detailed profile rendering ...
+
+    return bytes(pdf.output())
+```
+
+### PDF Dependencies
+
+```txt
+# From requirements.txt:10
+fpdf2==2.8.1
+```
+
+**Why fpdf2?** Pure Python implementation with no system dependencies, making deployment simple and portable.
+
+## Risk Detection
+
+The `risk_detector` agent identifies coders who need intervention:
+
+### Risk Criteria
+
+```sql
+-- From schema.sql:390-404 (v_coder_risk_analysis view)
+CASE 
+  WHEN ssa.autonomy <= 2 AND mp.average_score < 70 THEN 'high'::risk_level_enum
+  WHEN ssa.autonomy <= 2 OR mp.average_score < 70 THEN 'medium'::risk_level_enum
+  ELSE 'low'::risk_level_enum
+END AS calculated_risk_level
+```
+
+<CardGroup cols={3}>
+  <Card title="High Risk" icon="triangle-exclamation" color="#FF0000">
+    Autonomy ≤ 2 **AND** Score < 70
+  </Card>
+  <Card title="Medium Risk" icon="circle-exclamation" color="#FFA500">
+    Autonomy ≤ 2 **OR** Score < 70
+  </Card>
+  <Card title="Low Risk" icon="circle-check" color="#00D26A">
+    Autonomy > 2 **AND** Score ≥ 70
+  </Card>
+</CardGroup>
+
+### Risk Flags Table
+
+```sql
+-- From schema.sql:295-310
+CREATE TABLE risk_flags (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  risk_level risk_level_enum NOT NULL,
+  reason TEXT NOT NULL,
+  auto_detected BOOLEAN DEFAULT TRUE,
+  detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  resolved BOOLEAN DEFAULT FALSE,
+  resolved_at TIMESTAMP NULL,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+Risk flags are automatically detected and logged, enabling Team Leaders to:
+- View all current risks in a dashboard
+- Track historical risk patterns
+- Measure intervention effectiveness (resolved flags)
+
+## Analytics Insights
+
+Reports provide actionable insights across multiple dimensions:
+
+### Performance Trends
+- Week-over-week score changes
+- Struggling topic patterns (most common across clan)
+- Completion rate of personalized activities
+
+### Soft Skills Analysis
+- Clan averages for each soft skill
+- Identification of skill gaps requiring workshops
+- Correlation between soft skills and technical performance
+
+### Intervention Recommendations
+- Pair programming suggestions for low-autonomy coders
+- Time management exercises for low scorers
+- Supplementary materials for struggling topics
+- Peer mentorship matches (high performers with struggling coders)
+
+## Example Report Insights
+
+### High-Performing Clan
+
+```json
+{
+  "risk_level": "low",
+  "summary": "Exceptional progress with an average score of 87.2/100. Only 1 coder flagged for minor time management support. The clan demonstrates strong autonomy (avg 4.1/5) and collaboration skills.",
+  "risks": "Minimal risks. One coder shows occasional deadline misses but maintains solid technical performance. No urgent interventions required.",
+  "recommendations": "Challenge the clan with advanced projects. Introduce peer teaching opportunities where high performers mentor other clans. Consider advanced topics like optimization and system design.",
+  "action_items": [
+    "Assign a capstone project requiring full-stack integration",
+    "Invite clan to present their best work to other cohorts",
+    "Provide optional deep-dive resources on performance tuning"
+  ]
+}
+```
+
+### Struggling Clan
+
+```json
+{
+  "risk_level": "high",
+  "summary": "Critical intervention needed. Average score of 58.3/100 with 8 out of 22 coders at high risk. Autonomy scores are critically low (avg 2.1/5). The clan struggles with foundational SQL concepts.",
+  "risks": "Without immediate action, over 35% of the clan may not pass the module assessment. Low autonomy compounds technical struggles — coders are not seeking help proactively. High dropout risk.",
+  "recommendations": "Implement daily check-ins with mandatory attendance. Pair each high-risk coder with a peer mentor from a high-performing clan. Run intensive SQL bootcamp sessions (2 hours/day) for two weeks focusing on fundamentals.",
+  "action_items": [
+    "Schedule emergency 1-on-1s with all 8 high-risk coders this week",
+    "Create a SQL fundamentals crash course with hands-on labs",
+    "Assign cross-clan mentors to provide fresh perspectives",
+    "Implement daily stand-ups to track progress and blockers",
+    "Reduce new content velocity — focus on mastering current week"
+  ]
+}
+```
+
+## Performance
+
+- **AI report generation**: 2-4 seconds
+- **PDF generation**: less than 1 second (pure data rendering)
+- **Typical report size**: 3-8 KB (JSON), 200-500 KB (PDF)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Roadmap Generation" icon="route" href="./roadmap-generation">
+    Learn how personalized learning roadmaps are created
+  </Card>
+  <Card title="Chat Assistant" icon="comments" href="./chat-assistant">
+    Explore the AI tutor for real-time coding support
+  </Card>
+</CardGroup>

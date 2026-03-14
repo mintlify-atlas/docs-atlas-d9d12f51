@@ -1,0 +1,444 @@
+---
+title: Automated Risk Detection
+description: How Kairo identifies at-risk students, triggers alerts, and enables proactive Team Leader intervention
+icon: 'triangle-exclamation'
+---
+
+Kairo's automated risk detection system continuously monitors student performance and soft skills to identify those at risk of falling behind **before** academic failure occurs. This enables Team Leaders to provide proactive support rather than reactive intervention.
+
+## How Risk Detection Works
+
+The platform automatically analyzes multiple data points to calculate risk levels:
+
+<CardGroup cols={3}>
+  <Card title="Academic Performance" icon="graduation-cap">
+    Moodle average scores, week-over-week trends, and struggling topics.
+  </Card>
+  <Card title="Soft Skills Profile" icon="brain">
+    Autonomy, time management, and problem-solving scores from onboarding.
+  </Card>
+  <Card title="Engagement Metrics" icon="chart-line">
+    Activity completion rates, evidence submission frequency, plan progress.
+  </Card>
+</CardGroup>
+
+### Risk Level Calculation
+
+The database includes a view that calculates risk levels in real-time:
+
+```sql
+-- From database/schema.sql:391-415
+CREATE VIEW v_coder_risk_analysis AS
+SELECT 
+  u.id,
+  u.email,
+  u.full_name,
+  ssa.autonomy,
+  ssa.time_management,
+  mp.average_score,
+  COALESCE(rf.risk_level, 'low'::risk_level_enum) AS current_risk_level,
+  CASE 
+    WHEN ssa.autonomy <= 2 AND mp.average_score < 70 THEN 'high'::risk_level_enum
+    WHEN ssa.autonomy <= 2 OR mp.average_score < 70 THEN 'medium'::risk_level_enum
+    ELSE 'low'::risk_level_enum
+  END AS calculated_risk_level,
+  COUNT(DISTINCT pa.id) AS total_activities,
+  SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END) AS completed_activities
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = false
+LEFT JOIN complementary_plans cp ON u.id = cp.coder_id AND cp.is_active = TRUE
+LEFT JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder'
+GROUP BY u.id, ssa.autonomy, ssa.time_management, mp.average_score, rf.risk_level;
+```
+
+## Risk Levels and Criteria
+
+The platform uses four risk tiers with specific triggering criteria:
+
+### Critical Risk
+
+**Triggers when:**
+- Average score < 50 **AND** autonomy ≤ 2
+- More than 50% of activities incomplete
+- Multiple struggling topics with declining scores
+
+**Action Required:**
+- Immediate TL intervention
+- One-on-one mentoring session
+- Customized recovery plan
+- Daily check-ins
+
+### High Risk
+
+**Triggers when:**
+- Average score < 50 **OR** autonomy ≤ 2 (but not both)
+- Score dropped > 15 points in one week
+- Less than 30% activity completion
+
+**Action Required:**
+- TL notification within 24 hours
+- Weekly progress review
+- Additional support resources
+- Modified learning plan
+
+### Medium Risk
+
+**Triggers when:**
+- Average score between 50-70
+- Autonomy = 3 with struggling topics
+- Inconsistent activity completion (30-60%)
+
+**Action Required:**
+- Monitor closely
+- Provide targeted feedback
+- Suggest specific resources
+- Weekly check-in
+
+### Low Risk
+
+**Criteria:**
+- Average score ≥ 70
+- Adequate soft skills (autonomy ≥ 3)
+- Consistent progress (> 60% completion)
+
+**Action Required:**
+- Standard monitoring
+- Encourage continued progress
+- Celebrate achievements
+
+## Risk Flags in the Database
+
+Risk flags are stored in a dedicated table with full audit trail:
+
+```sql
+-- From database/schema.sql:293-311
+CREATE TABLE risk_flags (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  risk_level risk_level_enum NOT NULL,
+  reason TEXT NOT NULL,
+  auto_detected BOOLEAN DEFAULT TRUE,
+  detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  resolved BOOLEAN DEFAULT FALSE,
+  resolved_at TIMESTAMP NULL,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_risk_coder ON risk_flags(coder_id);
+CREATE INDEX idx_risk_level ON risk_flags(risk_level);
+CREATE INDEX idx_risk_resolved ON risk_flags(resolved);
+```
+
+### Risk Flag Fields
+
+- **risk_level**: Enum value (low/medium/high/critical)
+- **reason**: Detailed explanation of why the flag was triggered
+- **auto_detected**: `true` if system-generated, `false` if manually created by TL
+- **detected_at**: Timestamp of flag creation
+- **resolved**: Whether the risk has been addressed
+- **resolved_at**: When the flag was marked as resolved
+
+<Info>
+The `auto_detected` field distinguishes between algorithmic flags and manual TL-created flags, enabling analysis of detection accuracy.
+</Info>
+
+## How Team Leaders Receive Alerts
+
+When a risk flag is automatically created, Team Leaders are notified through multiple channels:
+
+### Real-Time Dashboard Alerts
+
+Risk flags appear immediately in the TL dashboard:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:218-242
+export async function getRiskReports(req, res) {
+  const result = await query(`
+    SELECT rf.*, u.full_name, u.email
+    FROM risk_flags rf
+    JOIN users u ON rf.coder_id = u.id
+    WHERE rf.resolved = false
+    ORDER BY
+      CASE rf.risk_level
+        WHEN 'critical' THEN 1
+        WHEN 'high'     THEN 2
+        WHEN 'medium'   THEN 3
+        ELSE 4
+      END
+  `);
+  
+  res.json({ active_risks: result.rows });
+}
+```
+
+<Note>
+Risk flags are **automatically sorted by severity**, ensuring critical cases always appear first in the TL's queue.
+</Note>
+
+### Student List Visual Indicators
+
+In the TL's student list view, each student row displays their current risk level:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:26-54
+SELECT
+  u.id,
+  u.full_name,
+  u.email,
+  mp.average_score,
+  mp.current_week,
+  rf.risk_level,        -- Displayed as color-coded badge
+  rf.reason AS risk_reason  -- Shown in tooltip
+FROM users u
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = false
+WHERE u.role = 'coder' AND u.clan = $1
+ORDER BY
+  CASE rf.risk_level
+    WHEN 'critical' THEN 1
+    WHEN 'high'     THEN 2
+    WHEN 'medium'   THEN 3
+    ELSE 4
+  END,
+  u.full_name ASC
+```
+
+Visual indicators:
+- **Critical**: Red badge with skull icon
+- **High**: Orange badge with exclamation triangle
+- **Medium**: Yellow badge with exclamation mark
+- **Low**: Green badge with checkmark
+
+## Proactive Intervention Workflows
+
+Team Leaders follow structured intervention protocols based on risk level:
+
+### For Critical Risk Students
+
+1. **Immediate Contact** (within 4 hours)
+   - Schedule emergency one-on-one meeting
+   - Assess student's current situation
+   - Identify blockers and challenges
+
+2. **Create Recovery Plan**
+   - Request new AI learning plan with lower difficulty
+   - Reduce daily activity load
+   - Focus on foundational topics only
+
+3. **Daily Check-ins**
+   - 10-minute progress calls
+   - Review daily activity completion
+   - Provide immediate support
+
+4. **Escalate if Needed**
+   - Involve academic coordinator
+   - Consider bootcamp pacing adjustment
+   - Explore tutoring resources
+
+### For High Risk Students
+
+1. **Contact Within 24 Hours**
+   - Send personalized feedback message
+   - Offer office hours appointment
+
+2. **Weekly Progress Reviews**
+   - Monitor struggling topics
+   - Adjust learning plan if needed
+   - Provide targeted resources
+
+3. **Modified Support**
+   - More frequent feedback
+   - Pair with study buddy
+   - Suggest supplementary materials
+
+### For Medium Risk Students
+
+1. **Enhanced Monitoring**
+   - Review progress weekly
+   - Watch for trend changes
+
+2. **Targeted Feedback**
+   - Highlight specific improvement areas
+   - Suggest concrete next steps
+
+3. **Preventive Support**
+   - Share relevant resources
+   - Encourage collaboration
+
+## Automatic Risk Detection Triggers
+
+The system can automatically create risk flags based on these events:
+
+### Performance-Based Triggers
+
+```javascript
+// Example: Score drop detection
+if (currentWeekScore < previousWeekScore - 15) {
+  createRiskFlag({
+    coder_id: student.id,
+    risk_level: 'high',
+    reason: `Score dropped ${Math.abs(currentWeekScore - previousWeekScore).toFixed(1)} points from ${previousWeekScore} to ${currentWeekScore}`,
+    auto_detected: true
+  });
+}
+```
+
+### Engagement-Based Triggers
+
+```javascript
+// Example: Activity completion tracking
+const completionRate = completedActivities / totalActivities;
+
+if (completionRate < 0.3 && daysSincePlanGenerated > 7) {
+  createRiskFlag({
+    coder_id: student.id,
+    risk_level: 'high',
+    reason: `Only ${(completionRate * 100).toFixed(0)}% activity completion after one week`,
+    auto_detected: true
+  });
+}
+```
+
+### Soft Skills + Performance Triggers
+
+```javascript
+// Example: Combined risk factors
+if (student.autonomy <= 2 && student.average_score < 70) {
+  createRiskFlag({
+    coder_id: student.id,
+    risk_level: 'high',
+    reason: `Low autonomy (${student.autonomy}/5) combined with below-average score (${student.average_score}/100)`,
+    auto_detected: true
+  });
+}
+```
+
+## Resolving Risk Flags
+
+When a student's situation improves, TLs can mark risk flags as resolved:
+
+```sql
+UPDATE risk_flags
+SET resolved = TRUE, resolved_at = NOW()
+WHERE coder_id = $1 AND resolved = FALSE;
+```
+
+Resolved flags remain in the database for:
+- Historical analysis
+- Intervention effectiveness tracking
+- Student progress documentation
+
+<Tip>
+Keep risk flags **open until sustained improvement** is observed (e.g., 2+ weeks of consistent performance), not just a single good week.
+</Tip>
+
+## Risk Detection Analytics
+
+The `ai_generation_log` table tracks all automated risk detection events:
+
+```sql
+-- From database/schema.sql:335-355
+CREATE TABLE ai_generation_log (
+  id SERIAL PRIMARY KEY,
+  coder_id INT,
+  agent_type ai_agent_enum NOT NULL,  -- 'risk_detector'
+  input_payload JSONB NOT NULL,
+  output_payload JSONB NOT NULL,
+  model_name VARCHAR(100),
+  execution_time_ms INT,
+  success BOOLEAN DEFAULT TRUE,
+  error_message TEXT,
+  generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+This enables:
+- Monitoring detection algorithm accuracy
+- Identifying false positive patterns
+- Improving risk criteria over time
+- Audit trail for compliance
+
+## Integration with Learning Plans
+
+When a student is flagged as high-risk, their next AI-generated plan automatically adapts:
+
+```python
+# From backend-python/app/services/prompt_builder.py:165-170
+def _score_analysis(score: float) -> str:
+    if score >= 70:
+        return f"{score:.1f}/100 — Sólido. Consolidar y avanzar."
+    if score >= 50:
+        return f"{score:.1f}/100 — Medio. Refuerzo focalizado en temas con dificultades."
+    return f"{score:.1f}/100 — Bajo. Plan de recuperación intensivo: más guía, más práctica básica."
+```
+
+Adaptations include:
+- Lower difficulty levels
+- More detailed step-by-step guidance
+- Additional hints (3 instead of 1-2)
+- Focus on foundational topics
+- Reduced daily activity load
+
+## Risk Report Generation
+
+Team Leaders can generate comprehensive risk reports:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:218-242
+export async function getRiskReports(req, res) {
+  const result = await query(`
+    SELECT rf.*, u.full_name, u.email
+    FROM risk_flags rf
+    JOIN users u ON rf.coder_id = u.id
+    WHERE rf.resolved = false
+    ORDER BY
+      CASE rf.risk_level
+        WHEN 'critical' THEN 1
+        WHEN 'high'     THEN 2
+        WHEN 'medium'   THEN 3
+        ELSE 4
+      END
+  `);
+  
+  res.json({ active_risks: result.rows });
+}
+```
+
+Reports include:
+- All active risk flags
+- Student contact information
+- Detailed risk reasons
+- Detection timestamps
+- Suggested intervention actions
+
+## Best Practices for Team Leaders
+
+<CardGroup cols={2}>
+  <Card title="Daily Review" icon="calendar-day">
+    Check risk dashboard every morning. Respond to new critical/high flags within 4 hours.
+  </Card>
+  <Card title="Document Interventions" icon="file-pen">
+    Use the feedback system to log all intervention actions for historical tracking.
+  </Card>
+  <Card title="Track Trends" icon="chart-line">
+    Monitor week-over-week changes. Early trend detection prevents escalation.
+  </Card>
+  <Card title="Celebrate Improvements" icon="trophy">
+    When flags are resolved, acknowledge the student's progress publicly.
+  </Card>
+</CardGroup>
+
+## Related Features
+
+<CardGroup cols={2}>
+  <Card title="Analytics Dashboard" href="/features/analytics-dashboard" icon="chart-mixed">
+    Full TL dashboard with clan metrics and student monitoring
+  </Card>
+  <Card title="Progress Tracking" href="/features/progress-tracking" icon="chart-line">
+    How students track their own progress and completion rates
+  </Card>
+</CardGroup>

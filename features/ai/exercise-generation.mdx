@@ -1,0 +1,391 @@
+---
+title: AI Exercise Generation
+description: Generate personalized coding exercises tailored to individual learning styles and struggling topics
+icon: dumbbell
+---
+
+Kairo generates unique, executable coding exercises for each day of a coder's personalized learning roadmap. Exercises adapt to the coder's soft skills profile, current module, and difficulty level.
+
+## Overview
+
+Every exercise is:
+- **Unique per day**: Cached by `(plan_id, day_number)` to ensure consistency
+- **Executable**: Includes starter code that runs immediately
+- **Adaptive**: Difficulty, hints, and format adjust to the coder's profile
+- **Multi-language**: Supports SQL, Python, JavaScript, and HTML/CSS
+
+## Exercise Types
+
+Exercises are generated for different programming languages based on the module:
+
+<CardGroup cols={2}>
+  <Card title="SQL" icon="database">
+    PostgreSQL queries with CREATE TABLE schemas included. Focuses on SELECT, JOINs, subqueries, and aggregations.
+  </Card>
+  <Card title="Python" icon="code">
+    Self-contained functions with docstrings. No external dependencies. Covers algorithms, data structures, and logic.
+  </Card>
+  <Card title="JavaScript" icon="js">
+    Vanilla JS without frameworks. Includes function signatures with guide comments. DOM manipulation and algorithms.
+  </Card>
+  <Card title="HTML/CSS" icon="palette">
+    HTML5 with inline or `<style>` CSS. Complete base structure provided. Design challenges and layout exercises.
+  </Card>
+</CardGroup>
+
+## Language Detection
+
+The system automatically detects the appropriate language from the module name:
+
+```python
+# From prompt_builder.py:432-451
+MODULE_LANGUAGE = {
+    "python":          "python",
+    "html":            "html",
+    "html/css":        "html",
+    "css":             "html",
+    "javascript":      "javascript",
+    "js":              "javascript",
+    "base de datos":   "sql",
+    "bases de datos":  "sql",
+    "sql":             "sql",
+    "database":        "sql",
+}
+
+def _detect_language(module_name: str) -> str:
+    """Derives Monaco editor language from module name."""
+    name = (module_name or "").lower().strip()
+    for key, lang in MODULE_LANGUAGE.items():
+        if key in name:
+            return lang
+    return "sql"  # default
+```
+
+## Input Context
+
+Exercises are generated using rich contextual data:
+
+```python
+# From exercises.py:77-89
+context = {
+    "coder_id":      req.coder_id,
+    "coder_name":    coder.get("full_name", "Estudiante"),
+    "topic":         req.topic,
+    "description":   req.description,
+    "language":      language,
+    "difficulty":    req.difficulty,
+    "module_name":   req.module_name,
+    "week_number":   req.week_number,
+    "day_number":    req.day_number,
+    "learning_style": soft_skills.get("learning_style", "mixed"),
+    "soft_skills":   soft_skills,
+}
+```
+
+## Exercise Structure
+
+Each generated exercise follows a consistent JSON schema:
+
+```json
+{
+  "title": "Specific, actionable exercise title",
+  "description": "Complete problem statement adapted to learning style",
+  "language": "sql" | "python" | "javascript" | "html",
+  "difficulty": "beginner" | "intermediate" | "advanced",
+  "topic": "Technical topic from the day's plan",
+  "starter_code": "Executable initial code that the coder modifies",
+  "solution": "Complete, correct solution",
+  "expected_output": "Description of correct result",
+  "hints": [
+    "Hint 1: Most obvious",
+    "Hint 2: More specific",
+    "Hint 3: Almost reveals the answer"
+  ]
+}
+```
+
+## Adaptations by Soft Skills
+
+### Autonomy (1-5)
+
+Controls the number and detail of hints:
+
+```python
+# From prompt_builder.py:483-484
+autonomy = ss.get("autonomy", 3)
+hint_count = 3 if autonomy <= 2 else 2 if autonomy == 3 else 1
+```
+
+- **Low autonomy (1-2)**: 3 detailed, progressive hints
+- **Medium autonomy (3)**: 2 concise hints
+- **High autonomy (4-5)**: 1 hint only, rest is self-discovery
+
+### Problem Solving (1-5)
+
+Affects starter code scaffolding:
+
+```python
+# From prompt_builder.py:539
+if ss.get("problem_solving", 3) <= 2:
+    # Include guide comments in starter_code
+else:
+    # Clean starter_code without hints
+```
+
+- **Low problem solving**: Starter code includes comments like `# Step 1: Initialize variables`
+- **High problem solving**: Clean function signatures without guidance
+
+### Learning Style
+
+Shapes how the problem is presented:
+
+```python
+# From prompt_builder.py:507-513
+style_adaptation = {
+    "visual":       "Uses visual analogies and describes expected result visually",
+    "kinesthetic":  "Jumps straight to code: 'Write X that does Y'. No theory.",
+    "reading":      "Includes context and brief doc references",
+    "auditory":     "Describes problem as if explaining verbally",
+    "mixed":        "Combines brief context + expected result description",
+}
+```
+
+## API Usage
+
+### Generate an Exercise
+
+```bash
+POST /generate-exercise
+Content-Type: application/json
+
+{
+  "coder_id": 42,
+  "plan_id": 156,
+  "day_number": 3,
+  "week_number": 1,
+  "topic": "INNER JOIN con múltiples tablas",
+  "description": "Practica combinando datos de 3 tablas usando INNER JOIN",
+  "difficulty": "intermediate",
+  "module_name": "Bases de Datos"
+}
+```
+
+### Response (Cache Hit)
+
+```json
+{
+  "success": true,
+  "exercise": {
+    "id": 89,
+    "title": "Consulta de Ventas por Producto y Cliente",
+    "description": "Necesitas combinar las tablas customers, orders y products...",
+    "language": "sql",
+    "difficulty": "intermediate",
+    "topic": "INNER JOIN con múltiples tablas",
+    "starter_code": "-- Esquema de base de datos\nCREATE TABLE customers (...)\n\n-- Tu consulta aquí\nSELECT\n",
+    "solution": "SELECT c.name, p.product_name, o.quantity\nFROM customers c\nINNER JOIN orders o ON c.id = o.customer_id\nINNER JOIN products p ON o.product_id = p.id;",
+    "expected_output": "Una tabla con el nombre del cliente, nombre del producto y cantidad ordenada",
+    "hints": [
+      "Empieza uniendo customers con orders usando customer_id",
+      "Luego añade products usando product_id de orders"
+    ]
+  },
+  "cached": true
+}
+```
+
+### Response (Newly Generated)
+
+```json
+{
+  "success": true,
+  "exercise": {
+    "id": 90,
+    "title": "...",
+    "...": "..."
+  },
+  "cached": false
+}
+```
+
+## Caching Strategy
+
+Exercises are cached to ensure consistency:
+
+```python
+# From exercises.py:65-69
+cached = db_manager.get_exercise(req.plan_id, req.day_number)
+if cached:
+    logger.info(f"[Exercise] Cache hit | plan={req.plan_id} day={req.day_number}")
+    return {"success": True, "exercise": cached, "cached": True}
+```
+
+The database enforces uniqueness with `UNIQUE(plan_id, day_number)`, guaranteeing:
+- Each day's exercise is generated **once**
+- Coders see the same exercise if they revisit a day
+- Submissions are always tied to the correct exercise
+
+## AI Configuration
+
+Exercise generation uses the same Groq model as roadmaps:
+
+```python
+# From exercises.py:96-111
+client = _get_client()
+response = client.chat.completions.create(
+    model=MODEL,  # llama-3.3-70b-versatile
+    messages=[
+        {
+            "role": "system",
+            "content": (
+                "Eres Kairo, el evaluador técnico de Riwi. "
+                "Respondes ÚNICAMENTE con JSON válido. Sin texto adicional ni markdown."
+            ),
+        },
+        {"role": "user", "content": prompt},
+    ],
+    temperature=0.6,
+    max_tokens=2048,
+    response_format={"type": "json_object"},
+)
+```
+
+- **Temperature**: 0.6 (lower than roadmaps for more consistent exercise structure)
+- **Max tokens**: 2,048 (exercises are shorter than full plans)
+- **Response format**: Enforced JSON output
+
+## Example Exercises by Language
+
+### SQL Exercise (Beginner)
+
+```json
+{
+  "title": "Filtrar Estudiantes por Promedio",
+  "description": "Escribe una consulta que devuelva todos los estudiantes con promedio mayor a 70.",
+  "language": "sql",
+  "difficulty": "beginner",
+  "starter_code": "CREATE TABLE students (\n  id SERIAL PRIMARY KEY,\n  name VARCHAR(100),\n  average_score DECIMAL(5,2)\n);\n\nINSERT INTO students VALUES\n  (1, 'Ana', 85.5),\n  (2, 'Carlos', 62.0),\n  (3, 'Maria', 91.2);\n\n-- Tu consulta aquí\nSELECT\n",
+  "solution": "SELECT * FROM students WHERE average_score > 70;",
+  "expected_output": "Dos filas: Ana (85.5) y Maria (91.2)",
+  "hints": [
+    "Usa la cláusula WHERE para filtrar",
+    "Compara average_score con 70 usando el operador >",
+    "La sintaxis completa es: SELECT * FROM students WHERE average_score > 70;"
+  ]
+}
+```
+
+### Python Exercise (Intermediate)
+
+```json
+{
+  "title": "Encontrar Números Primos",
+  "description": "Implementa una función que retorne True si un número es primo, False si no lo es.",
+  "language": "python",
+  "difficulty": "intermediate",
+  "starter_code": "def is_prime(n: int) -> bool:\n    \"\"\"\n    Retorna True si n es primo, False en caso contrario.\n    \"\"\"\n    pass\n\n# Prueba tu función\nprint(is_prime(7))   # True\nprint(is_prime(12))  # False",
+  "solution": "def is_prime(n: int) -> bool:\n    if n < 2:\n        return False\n    for i in range(2, int(n ** 0.5) + 1):\n        if n % i == 0:\n            return False\n    return True",
+  "expected_output": "True para números primos, False para compuestos",
+  "hints": [
+    "Números menores a 2 no son primos",
+    "Solo necesitas verificar divisores hasta la raíz cuadrada de n"
+  ]
+}
+```
+
+## Submission System
+
+Coders submit their solutions for Team Leader review:
+
+```bash
+POST /exercise/90/submit
+Content-Type: application/json
+
+{
+  "coder_id": 42,
+  "code": "SELECT * FROM students WHERE average_score > 70;"
+}
+```
+
+```python
+# From exercises.py:159-177
+@router.post("/exercise/{exercise_id}/submit")
+async def submit_exercise(exercise_id: int, body: dict):
+    """
+    Guarda el código enviado por el coder.
+    No hay auto-grading por ahora — el TL revisa la submission.
+    """
+    coder_id = body.get("coder_id")
+    code     = body.get("code", "")
+
+    if not coder_id or not code.strip():
+        raise HTTPException(status_code=400, detail="coder_id y code son requeridos.")
+
+    submission_id = db_manager.save_submission(
+        exercise_id = exercise_id,
+        coder_id    = coder_id,
+        code        = code,
+    )
+
+    return {"success": True, "submission_id": submission_id}
+```
+
+**Note**: Auto-grading is not yet implemented. Team Leaders manually review submissions.
+
+## Fallback Mechanism
+
+If generation fails, a minimal fallback exercise is returned:
+
+```python
+# From exercises.py:35-53
+def _fallback_exercise(language: str, topic: str, reason: str) -> Dict:
+    starters = {
+        "sql":        f"-- Ejercicio: {topic}\n-- Escribe tu consulta aquí\nSELECT \n",
+        "python":     f"# Ejercicio: {topic}\ndef solve():\n    pass\n",
+        "javascript": f"// Ejercicio: {topic}\nfunction solve() {{\n  // tu código aquí\n}}\n",
+        "html":       f"<!-- Ejercicio: {topic} -->\n<!DOCTYPE html>\n<html>\n<body>\n\n</body>\n</html>\n",
+    }
+    return {
+        "title":           f"Ejercicio: {topic}",
+        "description":     f"Ejercicio temporalmente no disponible: {reason}",
+        "language":        language,
+        "difficulty":      "intermediate",
+        "topic":           topic,
+        "starter_code":    starters.get(language, f"// {topic}\n"),
+        "solution":        "",
+        "expected_output": "Ver con tu TL",
+        "hints":           ["Consulta la documentación oficial del tema."],
+        "status":          "fallback",
+    }
+```
+
+## Performance
+
+Typical exercise generation times:
+- **Initial generation**: 1-3 seconds
+- **Cache hit**: less than 50ms (database retrieval only)
+
+The system logs every generation:
+
+```python
+# From exercises.py:143-150
+db_manager.log_generation(
+    coder_id       = req.coder_id,
+    agent_type     = "exercise_generator",
+    input_payload  = {"plan_id": req.plan_id, "day": req.day_number, "topic": req.topic},
+    output_payload = {"exercise_id": exercise_id, "language": language},
+    execution_time_ms = exec_ms,
+    success        = True,
+)
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Roadmap Generation" icon="route" href="./roadmap-generation">
+    Learn how personalized learning roadmaps are created
+  </Card>
+  <Card title="Chat Assistant" icon="comments" href="./chat-assistant">
+    Explore the AI tutor for real-time coding help
+  </Card>
+</CardGroup>

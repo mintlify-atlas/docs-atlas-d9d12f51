@@ -1,0 +1,366 @@
+---
+title: 'Contributing to Kairo'
+description: 'Guidelines for contributing to the Kairo Learning Platform'
+icon: 'code-pull-request'
+---
+
+## Welcome Contributors
+
+Thank you for your interest in contributing to the **Kairo Learning Platform**! This AI-powered educational platform helps Riwi bootcamp students bridge the gap between intensive learning and individual growth paces.
+
+## Development Setup
+
+### Prerequisites
+
+- **Node.js** (v18 or higher)
+- **Python** (v3.10 or higher)
+- **PostgreSQL** (via Supabase account)
+- **Git** for version control
+- **VS Code** (recommended) with Live Server extension
+
+### Environment Configuration
+
+You'll need to create environment files in both backend directories:
+
+#### Backend Node Environment (`backend-node/.env`)
+
+```env
+# SERVER CONFIGURATION
+PORT=3000
+NODE_ENV=development
+
+# SECURITY & SESSIONS
+SESSION_SECRET=your_session_secret
+
+# DATABASE (POSTGRESQL - SUPABASE)
+DB_HOST=your_host
+DB_PORT=5432
+DB_NAME=your_name
+DB_USER=postgres.your_user
+DB_PASSWORD=your_password
+DATABASE_URL=your_database_url
+
+# SUPABASE CONFIG
+SUPABASE_URL=your_supabase_url
+SUPABASE_ANON_KEY=your_anon_key
+
+# FRONTEND CONNECTION
+FRONTEND_URL=http://127.0.0.1:5500/frontend
+
+# PYTHON CONNECTION
+PYTHON_API_URL=http://localhost:8000
+
+# SOCIAL AUTH - GITHUB
+GITHUB_CLIENT_ID=your_client
+GITHUB_CLIENT_SECRET=your_client_secret
+
+# SOCIAL AUTH - GOOGLE
+GOOLE_CLIENT_ID=your_client
+GOOGLE_CLIENT_SECRET=your_client_secret
+
+# AUTHENTICATION SMTP
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=your_email
+SMTP_PASS=your_app_password
+SMTP_FROM="Kairo <your_email>"
+
+# API KEY AI
+RIWI_IA_KEY=your_ia_key
+```
+
+#### Backend Python Environment (`backend-python/.env`)
+
+```env
+# PYTHON CONFIGURATION
+PORT=8000
+ENV=development
+
+# GROQ API
+GROQ_API_KEY=your_api_key
+
+# MODEL IA
+MODEL_NAME=llama-3.3-70b-versatile
+
+# SUPABASE CONFIG
+SUPABASE_URL=your_supabase_url
+SUPABASE_SERVICE_KEY=your_service_key
+
+# BACKEND NODE PORT
+NODE_URL=http://localhost:3000
+
+# FRONTEND PORT
+FRONTEND_URL=http://localhost:5500
+```
+
+### Installation Steps
+
+<Steps>
+  <Step title="Clone the Repository">
+    ```bash
+    git clone https://github.com/Riwi-Project-C6/Learning-Platform.git
+    cd Learning-Platform
+    ```
+  </Step>
+
+  <Step title="Setup Node.js Backend">
+    ```bash
+    cd backend-node
+    npm install
+    # Create .env file with the configuration above
+    npm run dev
+    ```
+    
+    Verification: Look for the message `🚀 KAIRO API GATEWAY STARTED SUCCESSFULLY`
+  </Step>
+
+  <Step title="Setup Python Backend">
+    **Linux/macOS:**
+    ```bash
+    cd backend-python
+    python3 -m venv env
+    source env/bin/activate
+    pip install -r requirements.txt
+    # Create .env file with the configuration above
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ```
+
+    **Windows:**
+    ```powershell
+    cd backend-python
+    python -m venv env
+    env\Scripts\Activate.ps1
+    pip install -r requirements.txt
+    # Create .env file with the configuration above
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ```
+    
+    Verification: Look for `INFO: Supabase client initialized` and the Uvicorn link at port 8000
+  </Step>
+
+  <Step title="Setup Frontend">
+    **Recommended: Use VS Code Live Server (Port 5500)**
+    
+    Or alternatively:
+    ```bash
+    npx serve -p 5500
+    ```
+  </Step>
+
+  <Step title="Setup Database">
+    In your Supabase SQL Editor, execute:
+    1. `database/schema.sql` - Creates all tables and views
+    2. `database/rls_policies.sql` - Activates security policies
+    3. `database/migrations/001_add_clans_and_priority_and_notifications.sql` - Adds latest features
+  </Step>
+</Steps>
+
+## Code Style and Standards
+
+### JavaScript/Node.js
+
+- Use **ES6+ modules** (`import/export` syntax)
+- Follow **camelCase** for variables and functions
+- Use **PascalCase** for classes and components
+- Keep functions small and focused (single responsibility)
+- Add JSDoc comments for public APIs
+
+```javascript
+/**
+ * Generates a personalized learning plan for a coder
+ * @param {number} coderId - The coder's user ID
+ * @param {string} planType - Type of plan (analytical/interpretive)
+ * @returns {Promise<Object>} The generated plan object
+ */
+async function generatePlan(coderId, planType) {
+  // Implementation
+}
+```
+
+### Python
+
+- Follow **PEP 8** style guide
+- Use **snake_case** for functions and variables
+- Use **type hints** for function signatures
+- Keep modules focused and cohesive
+- Add docstrings to all public functions
+
+```python
+def embed_text(text: str) -> List[float]:
+    """
+    Converts a string into a 384-dimensional vector.
+    
+    Args:
+        text: The input text to embed
+        
+    Returns:
+        A list of 384 floats representing the embedding
+    """
+    # Implementation
+```
+
+### HTML/CSS
+
+- Use **semantic HTML5** elements
+- Follow **BEM methodology** for CSS class naming
+- Keep inline styles minimal (prefer classes)
+- Ensure **accessibility** (ARIA labels, alt text)
+- Make components **responsive** (mobile-first approach)
+
+### Database
+
+- Use **snake_case** for table and column names
+- Always include appropriate **indexes** for frequently queried columns
+- Write **Row Level Security (RLS)** policies for all tables
+- Document complex queries with comments
+- Use **migrations** for schema changes (never modify `schema.sql` directly)
+
+## Testing Guidelines
+
+### Backend Testing
+
+While the project is setting up automated tests, manual testing is currently essential:
+
+<CardGroup cols={2}>
+  <Card title="API Endpoints" icon="plug">
+    Test all endpoints using tools like Postman or Thunder Client
+    - Verify response status codes
+    - Check response data structure
+    - Test error handling
+    - Validate authentication/authorization
+  </Card>
+  
+  <Card title="Database Operations" icon="database">
+    Verify database operations:
+    - Check data persistence
+    - Test RLS policies
+    - Validate constraints
+    - Monitor query performance
+  </Card>
+  
+  <Card title="AI Services" icon="brain">
+    Test AI generation:
+    - Verify prompt quality
+    - Check JSON output structure
+    - Test fallback mechanisms
+    - Monitor response times
+  </Card>
+  
+  <Card title="Frontend Flows" icon="browser">
+    Test user workflows:
+    - Authentication flows
+    - Dashboard rendering
+    - Form submissions
+    - Real-time notifications
+  </Card>
+</CardGroup>
+
+### Health Check Endpoints
+
+Use the health check endpoints to verify services are running:
+
+```bash
+# Node.js Backend
+curl http://localhost:3000/api/health
+
+# Python Backend
+curl http://localhost:8000/health
+```
+
+## Pull Request Process
+
+<Steps>
+  <Step title="Create a Feature Branch">
+    ```bash
+    git checkout -b feature/your-feature-name
+    ```
+    
+    Branch naming conventions:
+    - `feature/` - New features
+    - `fix/` - Bug fixes
+    - `docs/` - Documentation updates
+    - `refactor/` - Code refactoring
+  </Step>
+
+  <Step title="Make Your Changes">
+    - Write clean, documented code
+    - Follow the code style guidelines above
+    - Test your changes thoroughly
+    - Update documentation if needed
+  </Step>
+
+  <Step title="Commit Your Changes">
+    ```bash
+    git add .
+    git commit -m "feat: add user profile export functionality"
+    ```
+    
+    Use conventional commit messages:
+    - `feat:` - New features
+    - `fix:` - Bug fixes
+    - `docs:` - Documentation
+    - `style:` - Formatting
+    - `refactor:` - Code restructuring
+    - `test:` - Adding tests
+    - `chore:` - Maintenance
+  </Step>
+
+  <Step title="Push and Create PR">
+    ```bash
+    git push origin feature/your-feature-name
+    ```
+    
+    Then create a Pull Request on GitHub with:
+    - Clear title and description
+    - Reference any related issues
+    - Screenshots for UI changes
+    - Testing steps performed
+  </Step>
+
+  <Step title="Code Review">
+    - Address reviewer feedback
+    - Keep discussions professional and constructive
+    - Update your PR as needed
+  </Step>
+
+  <Step title="Merge">
+    Once approved, a team member will merge your PR
+  </Step>
+</Steps>
+
+## The Team
+
+Kairo is built and maintained by:
+
+<CardGroup cols={2}>
+  <Card title="Héctor Rios" icon="server">
+    Backend Lead & Documentation
+  </Card>
+  
+  <Card title="Miguel Calle" icon="database">
+    Database Architect
+  </Card>
+  
+  <Card title="Duvan Piedrahita" icon="code">
+    Frontend Engineer (Coder Experience)
+  </Card>
+  
+  <Card title="Cesar Rios" icon="paintbrush">
+    Frontend Engineer (TL Analytics) & UX/UI
+  </Card>
+  
+  <Card title="Camilo Guenge" icon="vial">
+    QA Engineer & AI Specialist
+  </Card>
+</CardGroup>
+
+## Getting Help
+
+- **Issues**: Check existing [GitHub Issues](https://github.com/Riwi-Project-C6/Learning-Platform/issues)
+- **Discussions**: Start a discussion in the repository
+- **Documentation**: Review the `/docs` directory for detailed guides
+
+## License
+
+This project is licensed under the MIT License. See the repository for full license details.

@@ -1,0 +1,313 @@
+---
+title: AI Roadmap Generation
+description: Personalized learning roadmaps powered by AI that adapt to each coder's skills and progress
+icon: route
+---
+
+Kairo's AI roadmap generation creates personalized 4-week learning plans that complement the official Moodle curriculum. These plans adapt to each coder's soft skills, learning style, and real-time performance data.
+
+## How It Works
+
+The AI generates two types of learning roadmaps:
+
+<CardGroup cols={2}>
+  <Card title="Interpretive Plans" icon="compass">
+    Generated during onboarding based on the initial soft skills assessment. Focuses on translating the coder's unique profile into a concrete learning path.
+  </Card>
+  <Card title="Analytical Plans" icon="chart-line">
+    Generated weekly (every Monday) using Moodle performance data. Addresses struggling topics and adjusts difficulty based on trends.
+  </Card>
+</CardGroup>
+
+## Input Data
+
+The AI analyzes multiple data sources to create personalized roadmaps:
+
+### Soft Skills Assessment
+- **Autonomy** (1-5): Determines level of guidance needed
+- **Time Management** (1-5): Influences time-boxing and structure
+- **Problem Solving** (1-5): Affects hint density and scaffolding
+- **Communication** (1-5): Shapes documentation activities
+- **Teamwork** (1-5): Determines collaboration requirements
+- **Learning Style**: Visual, Kinesthetic, Reading, Auditory, or Mixed
+
+### Moodle Progress Data
+- Current week number in the module
+- Average score from completed weeks
+- List of struggling topics identified by the system
+- Historical performance: `weeks_completed` array with score trends
+
+### Module Structure
+- Module name, description, and total weeks
+- Weekly topics and difficulty levels from `modules` and `weeks` tables
+- Critical/non-critical classification for pacing
+
+## LLM Model
+
+Roadmap generation uses **Groq** with the `llama-3.3-70b-versatile` model (configurable via `MODEL_NAME` environment variable).
+
+```python
+# From main.py:41
+logger.info(f"LLM model  : {os.getenv('MODEL_NAME', 'llama-3.3-70b-versatile')}")
+
+# From ia_services.py:30
+MODEL = os.getenv("MODEL_NAME", "llama-3.3-70b-versatile")
+```
+
+The model is configured with:
+- **Temperature**: 0.7 (balanced creativity and consistency)
+- **Max tokens**: 8,192 (supports complex multi-week plans)
+- **Response format**: `json_object` (enforces structured output)
+
+## Roadmap Structure
+
+Each generated plan spans **4 weeks with 5 days per week** (20 days total).
+
+### Plan JSON Schema
+
+```json
+{
+  "plan_type": "interpretive" | "analytical",
+  "targeted_soft_skill": "autonomy" | "time_management" | "problem_solving" | "communication" | "teamwork",
+  "learning_style_applied": "Visual" | "Kinesthetic" | "Reading" | "Auditory" | "Mixed",
+  "summary": "2-sentence explanation of the plan design",
+  "weeks": [
+    {
+      "week_number": 1,
+      "focus": "Technical theme for the week",
+      "days": [
+        {
+          "day": 1,
+          "technical_activity": {
+            "title": "Actionable title",
+            "description": "Step-by-step instructions adapted to learning style",
+            "duration_minutes": 45,
+            "difficulty": "beginner" | "intermediate" | "advanced",
+            "resources": ["URLs or tool names"]
+          },
+          "soft_skill_activity": {
+            "title": "Soft skill exercise title",
+            "skill": "autonomy",
+            "description": "Concrete practice exercise",
+            "duration_minutes": 20,
+            "reflection_prompt": "Open-ended reflection question"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Daily Structure
+
+Each day includes:
+- **Technical Activity** (45 min): Reinforces the module's technical content, adapted to learning style
+- **Soft Skill Activity** (20 min): Targets the weakest soft skill identified in the assessment
+
+## API Usage
+
+### Generate a Plan
+
+```bash
+POST /generate-plan
+Content-Type: application/json
+
+{
+  "coder_id": 42,
+  "module_id": 2,
+  "plan_type": "interpretive",
+  "current_week": 1
+}
+```
+
+### Analytical Plan (Weekly Update)
+
+```bash
+POST /generate-plan
+Content-Type: application/json
+
+{
+  "coder_id": 42,
+  "module_id": 2,
+  "plan_type": "analytical",
+  "current_week": 3,
+  "average_score": 72.5,
+  "struggling_topics": ["JOINs", "Subqueries"],
+  "weeks_completed": [
+    {"week": 1, "average_score": 68, "struggling_topics": ["SELECT"]},
+    {"week": 2, "average_score": 72.5, "struggling_topics": ["JOINs", "Subqueries"]}
+  ]
+}
+```
+
+### Response Format
+
+```json
+{
+  "success": true,
+  "plan_id": 156,
+  "plan": {
+    "plan_type": "analytical",
+    "targeted_soft_skill": "autonomy",
+    "learning_style_applied": "Kinesthetic",
+    "summary": "Detected struggle with JOINs and Subqueries. Week 1 provides hands-on recovery exercises with immediate feedback.",
+    "weeks": [...]
+  },
+  "metadata": {
+    "plan_type": "analytical",
+    "coder_id": 42,
+    "module_id": 2,
+    "module_name": "Bases de Datos",
+    "current_week": 3,
+    "execution_ms": 4200
+  }
+}
+```
+
+## Adaptations by Learning Style
+
+The prompt builder (`prompt_builder.py:6-66`) defines style-specific adaptations:
+
+### Visual Learners
+- Prioritize diagrams, mind maps, and visual schemas
+- Suggest video tutorials (YouTube, Platzi, freeCodeCamp)
+- Activities produce visual artifacts: ER diagrams, concept maps, wireframes
+
+### Kinesthetic Learners
+- Emphasize coding challenges and debugging real bugs
+- Every activity ends with running code (script, query, component)
+- Use interactive platforms: Replit, SQLFiddle, CodePen
+
+### Reading/Writing Learners
+- Suggest official documentation: MDN, Python Docs, PostgreSQL Docs
+- Include technical writing: summaries, READMEs, mini-tutorials
+- Structured journaling: daily 5-minute progress logs
+
+### Auditory Learners
+- Recommend technical podcasts and detailed oral explanations
+- Rubber duck debugging: explain problems aloud
+- Recording exercises: describe weekly progress verbally
+
+### Mixed Learners
+- Combine all approaches: short video + docs + hands-on exercise
+- Multi-angle reinforcement for each concept
+
+## Prompt Engineering
+
+The AI uses sophisticated prompt construction:
+
+### Interpretive Plan Prompt (First Plan)
+
+```python
+# From prompt_builder.py:174-289
+def build_interpretive_prompt(context: Dict) -> str:
+    """
+    FIRST PLAN — generated right after onboarding completes.
+    Focuses on translating the coder's profile into a learning path.
+    """
+```
+
+Key prompt sections:
+- **Role**: Educational architect at a high-performance bootcamp
+- **Coder DNA**: Detailed soft skills portrait with weakest skill highlighted
+- **Adaptation Rules**: Style-specific formatting for all activities
+- **Mandatory Daily Exercise**: 20-min focus on weakest soft skill
+- **Tone**: Interpretive ("based on how you learn...")
+
+### Analytical Plan Prompt (Weekly Plans)
+
+```python
+# From prompt_builder.py:292-429
+def build_analytical_prompt(context: Dict) -> str:
+    """
+    SUBSEQUENT PLANS — generated every Monday based on last week's data.
+    Focuses on correcting detected issues and consolidating progress.
+    """
+```
+
+Key additions:
+- **Score Analysis**: Performance categorization (excellent/solid/medium/low)
+- **Trend Detection**: Improving/declining/stable performance
+- **Struggling Topics Block**: Explicit listing of problem areas
+- **Recent History**: Last 3 weeks of performance data
+- **Tone**: Analytical ("last week we detected X, this week we address it...")
+
+## Database Persistence
+
+Generated plans are saved to the `complementary_plans` table:
+
+```sql
+-- From schema.sql:179-198
+CREATE TABLE complementary_plans (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  module_id INT NOT NULL,
+  plan_content JSONB NOT NULL,
+  priority_level priority_level_enum DEFAULT 'medium',
+  soft_skills_snapshot JSONB,
+  moodle_status_snapshot JSONB,
+  is_active BOOLEAN DEFAULT TRUE,
+  generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Generation Logging
+
+Each generation is logged to `ai_generation_log` for auditing:
+
+```python
+# From roadmap.py:120-132
+db_manager.log_generation(
+    coder_id=req.coder_id,
+    agent_type="plan_generator",
+    input_payload={
+        "plan_type": req.plan_type,
+        "module_id": req.module_id,
+        "current_week": req.current_week,
+        "struggling_topics": req.struggling_topics,
+    },
+    output_payload={"plan_id": plan_id, "status": plan.get("status", "ok")},
+    execution_time_ms=exec_ms,
+    success=plan.get("status") != "fallback",
+)
+```
+
+## Fallback Mechanism
+
+If AI generation fails, a safe fallback structure is returned:
+
+```python
+# From ia_services.py:64-73
+def _fallback_plan(plan_type: str, reason: str) -> Dict:
+    """Returns a safe fallback structure so the DB insert never fails."""
+    return {
+        "plan_type": plan_type,
+        "status": "fallback",
+        "targeted_soft_skill": "autonomy",
+        "learning_style_applied": "mixed",
+        "summary": f"Plan no disponible temporalmente: {reason}",
+        "weeks": [],
+    }
+```
+
+This ensures the system never crashes, even if the LLM is unavailable.
+
+## Performance
+
+Typical generation times:
+- **Interpretive plans**: 3-5 seconds
+- **Analytical plans**: 4-6 seconds (more context to process)
+
+The `execution_ms` field in the response tracks actual generation time.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Exercise Generation" icon="dumbbell" href="./exercise-generation">
+    Learn how the AI creates tailored coding exercises for each day of the roadmap
+  </Card>
+  <Card title="Chat Assistant" icon="comments" href="./chat-assistant">
+    Explore the AI tutor that helps coders with questions in real-time
+  </Card>
+</CardGroup>

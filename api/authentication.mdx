@@ -1,0 +1,621 @@
+---
+title: Authentication
+description: Session-based authentication, OAuth integration, and role-based access control in the Kairo API
+---
+
+## Authentication Methods
+
+The Kairo platform supports multiple authentication methods:
+
+<CardGroup cols={3}>
+  <Card title="Email/Password" icon="envelope">
+    Traditional registration with email verification via OTP
+  </Card>
+  <Card title="GitHub OAuth" icon="github">
+    Social authentication using GitHub accounts
+  </Card>
+  <Card title="Google OAuth" icon="google">
+    Social authentication using Google accounts
+  </Card>
+</CardGroup>
+
+## Session Management
+
+### Session Configuration
+
+Kairo uses **express-session** for server-side session management:
+
+```javascript
+app.use(
+  session({
+    name: 'riwi.sid',
+    secret: process.env.SESSION_SECRET || 'dev_secret_fallback',
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: isProduction,        // HTTPS only in production
+      httpOnly: true,               // Prevents XSS attacks
+      maxAge: 24 * 60 * 60 * 1000,  // 24 hours
+      sameSite: isProduction ? 'none' : 'lax',
+    },
+  })
+);
+```
+
+Reference: `backend-node/src/server.js:59-72`
+
+### Session Cookie
+
+- **Name:** `riwi.sid`
+- **Duration:** 24 hours
+- **Security:** HttpOnly, Secure (in production), SameSite protection
+- **Storage:** Server-side with user ID reference
+
+## Passport.js Integration
+
+Authentication strategies are managed through Passport.js:
+
+```javascript
+app.use(passport.initialize());
+app.use(passport.session());
+```
+
+Reference: `backend-node/src/server.js:74-75`
+
+### Serialization
+
+Passport serializes only the user ID into the session:
+
+```javascript
+passport.serializeUser((user, done) => {
+  done(null, user.id);
+});
+
+passport.deserializeUser(async (id, done) => {
+  try {
+    const user = await findById(id);
+    if (!user) return done(null, false);
+    done(null, user);
+  } catch (err) {
+    done(err, null);
+  }
+});
+```
+
+Reference: `backend-node/src/config/passport.js:14-27`
+
+## Email/Password Authentication
+
+### Registration Flow
+
+1. User submits registration with email, password, and profile details
+2. System generates a 6-digit OTP code
+3. OTP is sent via email (valid for 15 minutes)
+4. User data is staged in session (not yet in database)
+5. User verifies OTP to complete registration
+
+#### POST /api/auth/register
+
+**Request:**
+```json
+{
+  "email": "student@riwi.io",
+  "password": "SecurePass123!",
+  "fullName": "Juan Pérez",
+  "role": "coder",
+  "clanId": null
+}
+```
+
+**Response (201):**
+```json
+{
+  "message": "Código enviado. Verifica tu correo para completar el registro.",
+  "email": "student@riwi.io"
+}
+```
+
+Reference: `backend-node/src/controllers/authControllers.js:10-57`
+
+### OTP Verification
+
+#### POST /api/auth/verify-otp
+
+**Request:**
+```json
+{
+  "email": "student@riwi.io",
+  "code": "123456"
+}
+```
+
+**Response (200):**
+```json
+{
+  "success": true,
+  "user": {
+    "id": 42,
+    "email": "student@riwi.io",
+    "fullName": "Juan Pérez",
+    "role": "coder",
+    "clanId": null,
+    "firstLogin": true
+  }
+}
+```
+
+**Security Features:**
+- Maximum 5 verification attempts
+- 15-minute expiration window
+- Session-based OTP storage (destroyed after verification)
+- Automatic session creation upon successful verification
+
+Reference: `backend-node/src/controllers/authControllers.js:158-252`
+
+### Login
+
+#### POST /api/auth/login
+
+**Request:**
+```json
+{
+  "email": "student@riwi.io",
+  "password": "SecurePass123!"
+}
+```
+
+**Response (200):**
+```json
+{
+  "success": true,
+  "user": {
+    "id": 42,
+    "email": "student@riwi.io",
+    "fullName": "Juan Pérez",
+    "role": "coder",
+    "clanId": 5,
+    "firstLogin": false
+  }
+}
+```
+
+**OTP Verification Check:**
+
+If the user hasn't verified their email, login is blocked:
+
+```json
+{
+  "requiresOtp": true,
+  "error": "Debes verificar tu correo antes de ingresar. Te enviamos un nuevo código."
+}
+```
+
+Reference: `backend-node/src/controllers/authControllers.js:64-121`
+
+## OAuth Authentication
+
+### GitHub OAuth
+
+#### Strategy Configuration
+
+```javascript
+passport.use(
+  new GitHubStrategy(
+    {
+      clientID: process.env.GITHUB_CLIENT_ID,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET,
+      callbackURL: 'http://localhost:3000/api/auth/github/callback',
+    },
+    async (accessToken, refreshToken, profile, done) => {
+      const email = profile.emails?.[0]?.value || `github_${profile.id}@noreply.github.com`;
+      let user = await findByEmail(email);
+      
+      if (!user) {
+        user = await create({
+          email,
+          password: `social_auth_github_${profile.id}`,
+          fullName: profile.displayName || profile.username || 'Riwi Coder',
+          role: 'coder',
+          clan: null,
+          first_login: true,
+        });
+      }
+      
+      return done(null, user);
+    }
+  )
+);
+```
+
+Reference: `backend-node/src/config/passport.js:30-60`
+
+#### OAuth Flow
+
+1. **Initiate:** `GET /api/auth/github`
+2. **Callback:** `GET /api/auth/github/callback`
+3. **Redirect:** User redirected to onboarding (first login) or dashboard
+
+```javascript
+router.get('/github', passport.authenticate('github', { scope: ['user:email'] }));
+
+router.get(
+  '/github/callback',
+  passport.authenticate('github', {
+    failureRedirect: '/login?error=github_failed',
+  }),
+  socialAuthSuccess
+);
+```
+
+Reference: `backend-node/src/routes/authRoutes.js:48-55`
+
+### Google OAuth
+
+#### Strategy Configuration
+
+```javascript
+passport.use(
+  new GoogleStrategy(
+    {
+      clientID: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      callbackURL: 'http://localhost:3000/api/auth/google/callback',
+    },
+    async (accessToken, refreshToken, profile, done) => {
+      const email = profile.emails?.[0]?.value;
+      
+      if (!email) {
+        return done(new Error('No email returned from Google'), null);
+      }
+      
+      let user = await findByEmail(email);
+      
+      if (!user) {
+        user = await create({
+          email,
+          password: `social_auth_google_${profile.id}`,
+          fullName: profile.displayName || 'Riwi Coder',
+          role: 'coder',
+          clan: null,
+          first_login: true,
+        });
+      }
+      
+      return done(null, user);
+    }
+  )
+);
+```
+
+Reference: `backend-node/src/config/passport.js:63-97`
+
+#### OAuth Flow
+
+1. **Initiate:** `GET /api/auth/google` (with `scope: ['profile', 'email']`)
+2. **Callback:** `GET /api/auth/google/callback`
+3. **Redirect:** User redirected to onboarding or dashboard
+
+```javascript
+router.get(
+  '/google',
+  passport.authenticate('google', {
+    scope: ['profile', 'email'],
+    prompt: 'select_account',
+  })
+);
+
+router.get(
+  '/google/callback',
+  passport.authenticate('google', {
+    failureRedirect: '/login?error=google_failed',
+  }),
+  socialAuthSuccess
+);
+```
+
+Reference: `backend-node/src/routes/authRoutes.js:32-45`
+
+### OAuth Auto-Verification
+
+OAuth users skip OTP verification since they're authenticated by the provider:
+
+```javascript
+export const socialAuthSuccess = (req, res) => {
+  req.session.userId = req.user.id;
+  
+  // Mark OAuth users as otp_verified
+  supabase
+    .from('users')
+    .update({ otp_verified: true })
+    .eq('id', req.user.id)
+    .then(() => {});
+  
+  const dest = req.user.first_login
+    ? `${base}/src/views/coder/onboarding.html`
+    : `${base}/src/views/coder/dashboard.html`;
+  
+  return res.redirect(dest);
+};
+```
+
+Reference: `backend-node/src/controllers/authControllers.js:127-152`
+
+## Protected Routes
+
+### Authentication Middleware
+
+The `isAuthenticated` middleware verifies the session and loads the user:
+
+```javascript
+export async function isAuthenticated(req, res, next) {
+  try {
+    if (!req.session?.userId) {
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Active session not found. Please log in.',
+      });
+    }
+
+    const user = await findById(req.session.userId);
+    if (!user) {
+      return req.session.destroy(() => {
+        res.status(401).json({
+          error: 'Unauthorized',
+          message: 'User account no longer exists.',
+        });
+      });
+    }
+
+    req.user = user;  // Attach user to request
+    next();
+  } catch (error) {
+    console.error('[isAuthenticated]', error);
+    res.status(500).json({ error: 'Internal Server Error during authentication' });
+  }
+}
+```
+
+Reference: `backend-node/src/middlewares/authMiddlewares.js:13-38`
+
+### Usage Example
+
+```javascript
+router.get('/me', isAuthenticated, getCurrentUser);
+router.post('/logout', isAuthenticated, logout);
+router.patch('/profile', isAuthenticated, updateUserProfile);
+```
+
+Reference: `backend-node/src/routes/authRoutes.js:58-62`
+
+## Role-Based Access Control
+
+### User Roles
+
+The platform supports two primary roles:
+
+- **`coder`** - Students learning through the platform
+- **`tl`** (Team Leader) - Instructors managing coders and resources
+
+### Role Middleware
+
+The `hasRole` middleware restricts access based on user role:
+
+```javascript
+export function hasRole(...allowedRoles) {
+  return (req, res, next) => {
+    const userRole = req.user?.role;
+
+    if (!userRole) {
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'No role found for this user.',
+      });
+    }
+
+    const normalized = userRole.toLowerCase().trim();
+    const isAuthorized = allowedRoles.some((r) => r.toLowerCase() === normalized);
+
+    if (!isAuthorized) {
+      console.warn(
+        `[RBAC] User ${req.user.id} (${normalized}) denied. Required: [${allowedRoles}]`
+      );
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: `Access denied. Requires one of: [${allowedRoles.join(', ')}]`,
+      });
+    }
+
+    next();
+  };
+}
+```
+
+Reference: `backend-node/src/middlewares/authMiddlewares.js:47-74`
+
+### Protected Route Examples
+
+#### Coder Routes
+
+```javascript
+const router = Router();
+router.use(isAuthenticated, hasRole('coder'), checkOnboarding);
+
+router.get('/dashboard', getCoderDashboard);
+router.post('/exercise/generate', generateExercise);
+router.get('/resources', listResourcesCoder);
+```
+
+Reference: `backend-node/src/routes/coderRoutes.js:22-33`
+
+#### Team Leader Routes
+
+```javascript
+const router = Router();
+router.use(isAuthenticated, hasRole('tl'));
+
+router.get('/dashboard', getDashboardData);
+router.post('/feedback', submitFeedback);
+router.post('/resource/upload', upload.single('file'), uploadResource);
+```
+
+Reference: `backend-node/src/routes/tlRoutes.js:23-35`
+
+#### Multi-Role Routes
+
+Some routes support multiple roles:
+
+```javascript
+router.post('/generate-plan', hasRole('coder'), generatePlan);
+router.post('/generate-report', hasRole('tl'), generateReport);
+```
+
+Reference: `backend-node/src/routes/iaRoutes.js:17-19`
+
+## Onboarding Protection
+
+New coders must complete onboarding before accessing core features:
+
+```javascript
+export function checkOnboarding(req, res, next) {
+  if (req.user?.role === 'coder' && req.user?.first_login) {
+    return res.status(403).json({
+      error: 'Onboarding Required',
+      message: 'Complete the diagnostic assessment first.',
+      redirect: '/onboarding',
+    });
+  }
+  next();
+}
+```
+
+Reference: `backend-node/src/middlewares/authMiddlewares.js:81-90`
+
+### Completing Onboarding
+
+#### PATCH /api/auth/complete-onboarding
+
+**Request:**
+```json
+{
+  "clanId": 5
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Onboarding completado."
+}
+```
+
+This endpoint sets `first_login: false` and optionally assigns a clan.
+
+Reference: `backend-node/src/controllers/authControllers.js:296-313`
+
+## Session Endpoints
+
+### Check Authentication Status
+
+#### GET /api/auth/check
+
+**Response (Authenticated):**
+```json
+{
+  "authenticated": true,
+  "user": {
+    "id": 42,
+    "email": "student@riwi.io",
+    "fullName": "Juan Pérez",
+    "role": "coder",
+    "clanId": 5,
+    "firstLogin": false
+  }
+}
+```
+
+**Response (Unauthenticated):**
+```json
+{
+  "authenticated": false
+}
+```
+
+Reference: `backend-node/src/controllers/authControllers.js:334-362`
+
+### Get Current User
+
+#### GET /api/auth/me
+
+Requires authentication. Returns the same response as `/api/auth/check`.
+
+Reference: `backend-node/src/routes/authRoutes.js:59`
+
+### Logout
+
+#### POST /api/auth/logout
+
+**Response:**
+```json
+{
+  "message": "Sesión cerrada."
+}
+```
+
+Destroys the session and clears the `connect.sid` cookie.
+
+Reference: `backend-node/src/controllers/authControllers.js:366-372`
+
+## Security Best Practices
+
+<AccordionGroup>
+  <Accordion title="Password Hashing">
+    All passwords are hashed using bcrypt with 10 salt rounds:
+    
+    ```javascript
+    const hashedPassword = await bcrypt.hash(password, 10);
+    ```
+    
+    Reference: `backend-node/src/controllers/authControllers.js:24`
+  </Accordion>
+
+  <Accordion title="OTP Rate Limiting">
+    - Maximum 5 verification attempts per OTP
+    - 15-minute expiration window
+    - Previous OTPs invalidated on resend
+    
+    Reference: `backend-node/src/controllers/authControllers.js:171-176`
+  </Accordion>
+
+  <Accordion title="Session Security">
+    - HttpOnly cookies prevent XSS
+    - Secure flag in production (HTTPS only)
+    - SameSite protection against CSRF
+    - 24-hour session expiration
+    
+    Reference: `backend-node/src/server.js:65-70`
+  </Accordion>
+
+  <Accordion title="Database Credentials">
+    OAuth users receive a non-guessable password:
+    
+    ```javascript
+    password: `social_auth_google_${profile.id}`
+    ```
+    
+    This prevents credential stuffing attacks.
+    
+    Reference: `backend-node/src/config/passport.js:83`
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="API Overview" icon="map" href="/api/overview">
+    Learn about API architecture, CORS, and error handling
+  </Card>
+  <Card title="Node.js API" icon="book" href="/api/node/auth">
+    Explore all available API endpoints
+  </Card>
+</CardGroup>

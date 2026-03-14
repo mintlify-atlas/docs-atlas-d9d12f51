@@ -1,0 +1,567 @@
+---
+title: 'Assignments & Activities API'
+description: 'Learning plan activities, exercises, and assignment management endpoints'
+---
+
+## Overview
+
+The Assignments & Activities API manages personalized learning plans, daily activities, exercises, and TL-assigned work. The system supports three types of plans:
+
+- **Interpretive**: Initial plan based on diagnostic assessment
+- **Compensatory**: Addresses specific soft skill weaknesses
+- **Remedial**: Intensive intervention for struggling students
+
+Each plan consists of 20 daily activities that target specific soft skills and align with the coder's learning style.
+
+## Learning Plans
+
+### Get Active Plan
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/coder/plan \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves the coder's currently active learning plan with completion tracking.
+
+**GET** `/api/coder/plan`
+
+<Note>
+Requires authentication and `coder` role with completed onboarding.
+</Note>
+
+<ResponseExample>
+```json Has Plan
+{
+  "hasPlan": true,
+  "plan": {
+    "id": 123,
+    "moduleId": 4,
+    "planContent": {
+      "days": [
+        {
+          "day": 1,
+          "title": "Visualizing Database Structures",
+          "description": "Create ER diagrams for simple scenarios",
+          "estimatedTime": 45,
+          "resources": ["https://example.com/er-diagrams"]
+        }
+      ]
+    },
+    "softSkillsSnapshot": {
+      "autonomy": 4,
+      "timeManagement": 3,
+      "problemSolving": 5
+    },
+    "moodleStatusSnapshot": {
+      "current_week": 5,
+      "average_score": 85.5,
+      "plan_type": "interpretive"
+    },
+    "targetedSoftSkill": "time_management",
+    "generatedAt": "2024-03-10T08:00:00Z",
+    "completedDays": {
+      "1": { "completedAt": "2024-03-10T14:30:00Z" },
+      "2": { "completedAt": "2024-03-11T16:00:00Z" }
+    },
+    "currentDay": 3,
+    "completedCount": 2,
+    "isComplete": false
+  }
+}
+```
+
+```json No Plan
+{
+  "hasPlan": false,
+  "plan": null
+}
+```
+</ResponseExample>
+
+<ResponseField name="hasPlan" type="boolean">
+  Whether the coder has an active plan
+</ResponseField>
+
+<ResponseField name="plan" type="object">
+  Active plan details (null if no plan)
+  <Expandable title="properties">
+    <ResponseField name="id" type="number">
+      Plan identifier
+    </ResponseField>
+    <ResponseField name="moduleId" type="number">
+      Associated module ID
+    </ResponseField>
+    <ResponseField name="planContent" type="object">
+      JSON object containing the 20-day plan structure with activities, resources, and guidance
+    </ResponseField>
+    <ResponseField name="softSkillsSnapshot" type="object">
+      Soft skill scores at time of plan generation
+    </ResponseField>
+    <ResponseField name="moodleStatusSnapshot" type="object">
+      Moodle progress snapshot when plan was created
+    </ResponseField>
+    <ResponseField name="targetedSoftSkill" type="string">
+      Primary soft skill this plan addresses
+    </ResponseField>
+    <ResponseField name="generatedAt" type="string">
+      ISO 8601 timestamp of plan creation
+    </ResponseField>
+    <ResponseField name="completedDays" type="object">
+      Object mapping day numbers to completion timestamps
+    </ResponseField>
+    <ResponseField name="currentDay" type="number">
+      Next uncompleted day (1-20)
+    </ResponseField>
+    <ResponseField name="completedCount" type="number">
+      Number of days completed so far
+    </ResponseField>
+    <ResponseField name="isComplete" type="boolean">
+      True if all 20 days are complete
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Request New Plan
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/coder/plan/request \
+  -H "Content-Type: application/json" \
+  -H "Cookie: connect.sid=s%3A..." \
+  -d '{
+    "plan_type": "compensatory",
+    "current_week": 5
+  }'
+```
+</RequestExample>
+
+Requests generation of a new complementary plan. This is an asynchronous operation that triggers the Python AI service.
+
+**POST** `/api/coder/plan/request`
+
+<ParamField body="plan_type" type="string" default="interpretive">
+  Type of plan to generate: `interpretive`, `compensatory`, or `remedial`
+</ParamField>
+
+<ParamField body="current_week" type="number" default="1">
+  Current week in the module (used for context)
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "requested": true,
+  "message": "Plan en generación. Reintenta en unos segundos."
+}
+```
+</ResponseExample>
+
+<Info>
+Plan generation is asynchronous. The endpoint returns immediately, and the plan becomes available after a few seconds. Poll `/api/coder/plan` to check if the new plan is ready.
+</Info>
+
+### Get Plan Details
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/coder/plans/123 \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves full details for a specific plan, including all associated activities.
+
+**GET** `/api/coder/plans/:planId`
+
+<ResponseExample>
+```json Response
+{
+  "plan": {
+    "id": 123,
+    "coder_id": 42,
+    "module_id": 4,
+    "plan_content": { /* full plan JSON */ },
+    "soft_skills_snapshot": { /* skills at generation time */ },
+    "moodle_status_snapshot": { /* progress at generation time */ },
+    "targeted_soft_skill": "time_management",
+    "is_active": true,
+    "generated_at": "2024-03-10T08:00:00Z",
+    "completed_days": { "1": { "completedAt": "..." } },
+    "activities": [
+      {
+        "id": 456,
+        "plan_id": 123,
+        "day_number": 1,
+        "title": "Visualizing Database Structures",
+        "description": "Create ER diagrams",
+        "activity_type": "practice",
+        "estimated_time_minutes": 45,
+        "resources": ["https://example.com/resource"]
+      }
+    ]
+  }
+}
+```
+</ResponseExample>
+
+### Complete Plan Day
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/coder/plan/123/day/3/complete \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Marks a specific day in the plan as completed.
+
+**POST** `/api/coder/plan/:planId/day/:day/complete`
+
+<ParamField path="planId" type="number" required>
+  ID of the plan
+</ParamField>
+
+<ParamField path="day" type="number" required>
+  Day number to complete (1-20)
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "completedDays": {
+    "1": { "completedAt": "2024-03-10T14:30:00Z" },
+    "2": { "completedAt": "2024-03-11T16:00:00Z" },
+    "3": { "completedAt": "2024-03-12T15:45:00Z" }
+  },
+  "completedCount": 3,
+  "nextDay": 4,
+  "isComplete": false
+}
+```
+</ResponseExample>
+
+<ResponseField name="success" type="boolean">
+  Operation success indicator
+</ResponseField>
+
+<ResponseField name="completedDays" type="object">
+  Updated completion tracking object
+</ResponseField>
+
+<ResponseField name="completedCount" type="number">
+  Total days completed
+</ResponseField>
+
+<ResponseField name="nextDay" type="number">
+  Next uncompleted day (null if all complete)
+</ResponseField>
+
+<ResponseField name="isComplete" type="boolean">
+  True if all 20 days are now complete
+</ResponseField>
+
+## Activities
+
+### Update Activity Progress
+
+<RequestExample>
+```bash cURL
+curl -X PATCH https://api.kairo.com/api/coder/activities/456/complete \
+  -H "Content-Type: application/json" \
+  -H "Cookie: connect.sid=s%3A..." \
+  -d '{
+    "reflectionText": "I learned how to properly normalize database tables",
+    "timeSpent": 60
+  }'
+```
+</RequestExample>
+
+Marks an activity as complete and records reflection and time spent.
+
+**PATCH** `/api/coder/activities/:id/complete`
+
+<ParamField path="id" type="number" required>
+  Activity ID
+</ParamField>
+
+<ParamField body="reflectionText" type="string">
+  Coder's reflection on what they learned
+</ParamField>
+
+<ParamField body="timeSpent" type="number">
+  Time spent in minutes
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "data": {
+    "activity_id": 456,
+    "coder_id": 42,
+    "completed": true,
+    "reflection_text": "I learned how to properly normalize database tables",
+    "time_spent_minutes": 60,
+    "completed_at": "2024-03-14T16:30:00Z"
+  }
+}
+```
+</ResponseExample>
+
+### Get Module Milestones
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/coder/milestones \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves week-by-week milestones and scores for the coder's modules.
+
+**GET** `/api/coder/milestones`
+
+<ResponseExample>
+```json Response
+{
+  "milestones": [
+    {
+      "module_name": "Base de Datos",
+      "week_number": 1,
+      "week_name": "Introduction to Databases",
+      "average_score": 92.5
+    },
+    {
+      "module_name": "Base de Datos",
+      "week_number": 2,
+      "week_name": "ER Modeling",
+      "average_score": 88.0
+    }
+  ]
+}
+```
+</ResponseExample>
+
+## TL-Assigned Assignments
+
+Team Leaders can create and assign PDF-based or repository-based assignments to coders.
+
+### Create Assignment (TL Only)
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/tl/assignment \
+  -H "Cookie: connect.sid=s%3A..." \
+  -F "title=Database Design Project" \
+  -F "moduleId=4" \
+  -F "scope=clan" \
+  -F "contentType=pdf" \
+  -F "deadline=2024-03-20T23:59:59Z" \
+  -F "file=@assignment.pdf"
+```
+</RequestExample>
+
+Creates a new assignment. Team Leaders can upload a PDF or provide a GitHub repository URL.
+
+**POST** `/api/tl/assignment`
+
+<Warning>
+Requires authentication and `tl` role. Accepts `multipart/form-data` for PDF uploads.
+</Warning>
+
+<ParamField body="title" type="string" required>
+  Assignment title
+</ParamField>
+
+<ParamField body="moduleId" type="number">
+  Associated module ID
+</ParamField>
+
+<ParamField body="scope" type="string" required>
+  Assignment visibility: `clan` (TL's clan only) or `all` (all coders)
+</ParamField>
+
+<ParamField body="contentType" type="string" required>
+  Type of content: `pdf` or `repo`
+</ParamField>
+
+<ParamField body="deadline" type="string">
+  ISO 8601 deadline timestamp
+</ParamField>
+
+<ParamField body="repoUrl" type="string">
+  GitHub repository URL (required if contentType is `repo`)
+</ParamField>
+
+<ParamField body="file" type="file">
+  PDF file upload (required if contentType is `pdf`, max 20MB)
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "assignmentId": 789,
+  "notified": 12
+}
+```
+</ResponseExample>
+
+<ResponseField name="assignmentId" type="number">
+  ID of the created assignment
+</ResponseField>
+
+<ResponseField name="notified" type="number">
+  Number of coders who received notifications
+</ResponseField>
+
+### List Assignments (Coder)
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/coder/assignments \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves all assignments visible to the authenticated coder (clan-specific and global).
+
+**GET** `/api/coder/assignments`
+
+<ResponseExample>
+```json Response
+{
+  "assignments": [
+    {
+      "id": 789,
+      "tl_id": 10,
+      "clan": 1,
+      "scope": "clan",
+      "title": "Database Design Project",
+      "module_id": 4,
+      "module_name": "Base de Datos",
+      "content_type": "pdf",
+      "storage_path": "1/module-4/1710412800_assignment.pdf",
+      "file_name": "assignment.pdf",
+      "deadline": "2024-03-20T23:59:59Z",
+      "created_at": "2024-03-14T10:00:00Z",
+      "tl_name": "Maria Garcia"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+### Download Assignment
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/coder/assignment/789/download \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Generates a signed URL for downloading the assignment PDF (valid for 1 hour).
+
+**GET** `/api/coder/assignment/:id/download`
+
+<ResponseExample>
+```json Response
+{
+  "url": "https://storage.supabase.co/v1/object/sign/assignment-files/1/module-4/1710412800_assignment.pdf?token=...",
+  "fileName": "assignment.pdf"
+}
+```
+</ResponseExample>
+
+### List Assignments (TL)
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/tl/assignments \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves all assignments created by the authenticated Team Leader.
+
+**GET** `/api/tl/assignments`
+
+<Warning>
+Requires `tl` role.
+</Warning>
+
+### Delete Assignment (TL)
+
+<RequestExample>
+```bash cURL
+curl -X DELETE https://api.kairo.com/api/tl/assignment/789 \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Soft-deletes an assignment (sets `is_active = false`).
+
+**DELETE** `/api/tl/assignment/:id`
+
+<ResponseExample>
+```json Response
+{
+  "success": true
+}
+```
+</ResponseExample>
+
+## Exercises
+
+The system also supports AI-generated exercises (separate from assignments).
+
+### Generate Exercise
+
+**POST** `/api/coder/exercise/generate`
+
+Generates a new AI-powered exercise based on the coder's current module and progress.
+
+### Submit Exercise
+
+**POST** `/api/coder/exercise/:exerciseId/submit`
+
+Submits a completed exercise for evaluation.
+
+### Get Exercise Submissions
+
+**GET** `/api/coder/exercise/:exerciseId/submissions`
+
+Retrieves all submissions for a specific exercise.
+
+<Note>
+Exercise endpoints are implemented in `exerciseControllers.js` and mounted on the coder router. See the source code for detailed implementation.
+</Note>
+
+## Feedback
+
+### Mark Feedback as Read
+
+<RequestExample>
+```bash cURL
+curl -X PATCH https://api.kairo.com/api/coder/feedback/123/read \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Marks TL feedback as read and sends a real-time notification to the TL.
+
+**PATCH** `/api/coder/feedback/:id/read`
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "message": "Feedback marked as read"
+}
+```
+</ResponseExample>

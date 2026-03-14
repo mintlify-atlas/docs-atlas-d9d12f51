@@ -1,80 +1,427 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quickstart Guide
+description: Get the Kairo Learning Platform running locally in minutes
 ---
 
-## Get started in three steps
+# Quickstart Guide
 
-Get your documentation site running locally and make your first customization.
+To ensure the **Kairo** ecosystem functions correctly, both backend engines must be active simultaneously. Node.js acts as the **System Orchestrator**, while Python serves as the **AI Brain**.
 
-### Step 1: Set up your local environment
+<Warning>
+Both the Node.js and Python backends must be running concurrently for the platform to function properly. Plan to use multiple terminal windows.
+</Warning>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+## Prerequisites
 
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
-
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
+Before you begin, ensure you have the following installed:
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Node.js" icon="node-js">
+    Version 16.x or higher
+    
+    ```bash
+    node --version
+    ```
+  </Card>
+  
+  <Card title="Python" icon="python">
+    Version 3.9 or higher
+    
+    ```bash
+    python3 --version
+    ```
+  </Card>
+  
+  <Card title="PostgreSQL" icon="database">
+    Version 14+ (or Supabase account)
+  </Card>
+  
+  <Card title="Git" icon="git-alt">
+    For cloning the repository
+  </Card>
 </CardGroup>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+## Step 1: Clone the Repository
+
+```bash
+git clone https://github.com/Riwi-Project-C6/Learning-Platform.git
+cd Learning-Platform
+```
+
+## Step 2: Environment Configuration
+
+You must create specific environment files in the root of their respective directories.
+
+<Warning>
+These files contain sensitive keys and should **never** be committed to version control. Ensure `.env` is in your `.gitignore`.
+</Warning>
+
+<Tabs>
+  <Tab title="Node.js Backend">
+    Create `backend-node/.env` with the following configuration:
+
+    ```env backend-node/.env
+    # SERVER CONFIGURATION
+    PORT=3000
+    NODE_ENV=development
+
+    # SECURITY & SESSIONS
+    SESSION_SECRET=your_session_secret
+
+    # DATABASE (POSTGRESQL - SUPABASE)
+    DB_HOST=your_host
+    DB_PORT=5432
+    DB_NAME=your_name
+    DB_USER=postgres.your_user
+    DB_PASSWORD=your_password
+    DATABASE_URL=your_database_url
+
+    # SUPABASE CONFIG
+    SUPABASE_URL=your_supabase_url
+    SUPABASE_ANON_KEY=your_anon_key
+
+    # FRONTEND CONNECTION
+    FRONTEND_URL=http://127.0.0.1:5500/frontend
+
+    # PYTHON CONNECTION
+    PYTHON_API_URL=http://localhost:8000
+
+    # SOCIAL AUTH - GITHUB
+    GITHUB_CLIENT_ID=your_client
+    GITHUB_CLIENT_SECRET=your_client_secret
+
+    # SOCIAL AUTH - GOOGLE
+    GOOGLE_CLIENT_ID=your_client
+    GOOGLE_CLIENT_SECRET=your_client_secret
+
+    # AUTHENTICATION SMTP
+    SMTP_HOST=smtp.gmail.com
+    SMTP_PORT=465
+    SMTP_SECURE=true
+    SMTP_USER=your_email
+    SMTP_PASS=your_app_password
+    SMTP_FROM="Kairo <your_email>"
+
+    # API KEY AI
+    RIWI_IA_KEY=your_ia_key
+    ```
+
+    <Info>
+    The `SESSION_SECRET` should be a long, random string. You can generate one using:
+    ```bash
+    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+    ```
+    </Info>
+  </Tab>
+  
+  <Tab title="Python Backend">
+    Create `backend-python/.env` with the following configuration:
+
+    ```env backend-python/.env
+    # PYTHON CONFIGURATION
+    PORT=8000
+    ENV=development
+
+    # OPENAI
+    OPENAI_API_KEY=your_api_key
+
+    # MODEL IA
+    MODEL_NAME=llama-3.3-70b-versatile
+
+    # SUPABASE CONFIG
+    SUPABASE_URL=your_supabase_url
+    SUPABASE_SERVICE_KEY=your_service_key
+
+    # BACKEND NODE PORT
+    NODE_URL=http://localhost:3000
+
+    # FRONTEND PORT
+    FRONTEND_URL=http://localhost:5500
+    ```
+
+    <Info>
+    The platform uses **Groq API** for LLM inference. The `MODEL_NAME` can be adjusted based on your Groq account capabilities.
+    </Info>
+  </Tab>
+</Tabs>
+
+## Step 3: Database Setup
+
+Initialize your PostgreSQL database with the Kairo schema:
+
+<Steps>
+  <Step title="Create Database">
+    If using local PostgreSQL:
+    ```bash
+    createdb kairo_learning
+    ```
+    
+    If using Supabase, create a new project at [supabase.com](https://supabase.com)
+  </Step>
+  
+  <Step title="Run Schema">
+    Execute the schema file to create all tables and types:
+    ```bash
+    psql -d kairo_learning -f database/schema.sql
+    ```
+    
+    Or in Supabase SQL Editor, paste the contents of `database/schema.sql` and execute.
+  </Step>
+  
+  <Step title="Seed Data (Optional)">
+    Load sample data for testing:
+    ```bash
+    psql -d kairo_learning -f database/seeds/sample_data.sql
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+The schema includes custom ENUMs for roles, risk levels, and AI agents. These ensure data integrity and make queries more readable.
+</Tip>
+
+## Step 4: Install Dependencies
+
+Open **three** independent terminal instances and execute the following:
+
+<Tabs>
+  <Tab title="Terminal A - Node.js">
+    Install Node.js dependencies:
+
+    <CodeGroup>
+    ```bash npm
+    cd backend-node
+    npm install
+    ```
+
+    ```bash yarn
+    cd backend-node
+    yarn install
+    ```
+
+    ```bash pnpm
+    cd backend-node
+    pnpm install
+    ```
+    </CodeGroup>
+  </Tab>
+  
+  <Tab title="Terminal B - Python">
+    Create a virtual environment and install Python dependencies:
+
+    <CodeGroup>
+    ```bash Linux/macOS
+    cd backend-python
+    python3 -m venv env
+    source env/bin/activate
+    pip install -r requirements.txt
+    ```
+
+    ```bash Windows (PowerShell)
+    cd backend-python
+    python -m venv env
+    env\Scripts\Activate.ps1
+    pip install -r requirements.txt
+    ```
+
+    ```bash Windows (CMD)
+    cd backend-python
+    python -m venv env
+    env\Scripts\activate.bat
+    pip install -r requirements.txt
+    ```
+    </CodeGroup>
+  </Tab>
+  
+  <Tab title="Terminal C - Frontend">
+    The frontend uses vanilla JavaScript and requires no build step. You'll start a local server in Step 5.
+  </Tab>
+</Tabs>
+
+## Step 5: Start the Services
+
+Now start all three services in their respective terminals:
+
+<Steps>
+  <Step title="Start Node.js Backend">
+    In **Terminal A** (backend-node directory):
+
+    <CodeGroup>
+    ```bash npm
+    npm run dev
+    ```
+
+    ```bash yarn
+    yarn dev
+    ```
+    </CodeGroup>
+
+    **Verification**: Look for the message:
+    ```
+    🚀 KAIRO API GATEWAY STARTED SUCCESSFULLY
+    📡 URL      : http://localhost:3000
+    ```
+  </Step>
+  
+  <Step title="Start Python Backend">
+    In **Terminal B** (backend-python directory, with virtual environment activated):
+
+    <CodeGroup>
+    ```bash Linux/macOS
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ```
+
+    ```bash Windows
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ```
+    </CodeGroup>
+
+    **Verification**: Look for:
+    ```
+    INFO:     Kairo AI Service v2.2  |  starting
+    INFO:     LLM model  : llama-3.3-70b-versatile
+    INFO:     Embeddings : ✓ all-MiniLM-L6-v2 (384d)
+    INFO:     Uvicorn running on http://0.0.0.0:8000
+    ```
+  </Step>
+  
+  <Step title="Start Frontend Server">
+    In **Terminal C**, navigate to the project root and start a local server:
+
+    <CodeGroup>
+    ```bash VS Code Live Server (Recommended)
+    # Install Live Server extension in VS Code
+    # Right-click on frontend/index.html → Open with Live Server
+    # Ensure it runs on port 5500
+    ```
+
+    ```bash npx serve
+    npx serve -p 5500
+    ```
+
+    ```bash Python Simple Server
+    python3 -m http.server 5500
+    ```
+    </CodeGroup>
+
+    **Verification**: Access http://localhost:5500 in your browser
+  </Step>
+</Steps>
+
+## Step 6: Verify Installation
+
+Test that all services are communicating correctly:
+
+<Tabs>
+  <Tab title="Node.js Health Check">
+    ```bash
+    curl http://localhost:3000/api/health
+    ```
+
+    Expected response:
+    ```json
+    {
+      "status": "active",
+      "uptime": 123.456,
+      "database": {
+        "connected": true,
+        "timestamp": "2026-03-14T..."
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Python Health Check">
+    ```bash
+    curl http://localhost:8000/health
+    ```
+
+    Expected response:
+    ```json
+    {
+      "status": "online",
+      "service": "Kairo AI Engine",
+      "model": "llama-3.3-70b-versatile",
+      "embeddings": "all-MiniLM-L6-v2",
+      "environment": "development"
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Browser Test">
+    Open http://localhost:5500 in your browser. You should see the Kairo login page.
+
+    Try the authentication flow:
+    1. Click "Sign Up" or "Login"
+    2. First-time users will see the onboarding questionnaire
+    3. Returning users access their dashboard immediately
+  </Tab>
+</Tabs>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Port already in use">
+    If you see `EADDRINUSE` errors, another process is using the port:
+
+    ```bash
+    # Find process using port 3000 (Node.js)
+    lsof -i :3000
+    # Kill the process
+    kill -9 <PID>
+
+    # Or change the port in .env files
+    ```
+  </Accordion>
+
+  <Accordion title="Database connection failed">
+    Verify your PostgreSQL credentials:
+    - Check `DB_HOST`, `DB_PORT`, `DB_NAME` in `.env`
+    - Ensure PostgreSQL is running: `pg_isready`
+    - Test connection: `psql -h localhost -U your_user -d kairo_learning`
+  </Accordion>
+
+  <Accordion title="Python module not found">
+    Ensure the virtual environment is activated:
+    ```bash
+    # You should see (env) in your prompt
+    source env/bin/activate  # Linux/macOS
+    env\Scripts\Activate.ps1  # Windows
+
+    # Reinstall dependencies
+    pip install -r requirements.txt
+    ```
+  </Accordion>
+
+  <Accordion title="CORS errors in browser">
+    Verify the frontend URL matches in all `.env` files:
+    - `backend-node/.env`: `FRONTEND_URL=http://127.0.0.1:5500`
+    - `backend-python/.env`: `FRONTEND_URL=http://localhost:5500`
+    
+    Restart both backends after changing environment variables.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture Deep Dive" icon="diagram-project" href="/architecture">
+    Understand the hybrid microservices design and data flow.
+  </Card>
+  
+  <Card title="API Documentation" icon="code" href="/api-reference">
+    Explore available endpoints and integrate with the platform.
+  </Card>
+  
+  <Card title="Development Guide" icon="terminal" href="/development/contributing">
+    Learn best practices for contributing to Kairo.
+  </Card>
+  
+  <Card title="User Guides" icon="book" href="/guides/for-coders">
+    See how different user roles interact with the platform.
+  </Card>
+</CardGroup>
+
+<Info>
+For production deployment, review the security settings in both `.env` files and set `NODE_ENV=production` and `ENV=production`.
+</Info>

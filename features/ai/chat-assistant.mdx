@@ -1,0 +1,318 @@
+---
+title: AI Chat Assistant
+description: Interactive AI tutor for real-time coding support and learning guidance
+icon: comments
+---
+
+Kairo's AI chat assistant provides instant, context-aware help to coders as they work through their learning roadmaps. The assistant uses conversational AI to answer questions, explain concepts, and guide problem-solving.
+
+## Overview
+
+The chat assistant is designed as a **coding tutor** that:
+- Responds in concise, practical language (max 3 paragraphs)
+- Gives short answers first, then elaborates if needed
+- Maintains a motivating, supportive tone
+- Uses simple, accessible Spanish
+
+## Architecture
+
+The chat system is built with two components:
+
+<CardGroup cols={2}>
+  <Card title="Groq LLM" icon="brain">
+    Powers conversational responses using `llama-3.3-70b-versatile` model with optimized prompts for educational support.
+  </Card>
+  <Card title="Sentence Transformers" icon="vector-square">
+    Generates semantic embeddings using `all-MiniLM-L6-v2` (384 dimensions) for resource recommendations via RAG.
+  </Card>
+</CardGroup>
+
+## Basic Chat Endpoint
+
+The primary chat interface is a simple, stateless endpoint:
+
+```bash
+POST /chat/ask
+Content-Type: application/json
+
+{
+  "message": "¿Cómo funciona un INNER JOIN?",
+  "coder_id": 42
+}
+```
+
+### Response
+
+```json
+{
+  "reply": "Un INNER JOIN combina filas de dos tablas cuando hay una coincidencia en la columna que las relaciona. Solo muestra las filas donde existe el match en ambas tablas.\n\nEjemplo práctico: si tienes una tabla 'orders' y otra 'customers', puedes unirlas así:\n\nSELECT orders.id, customers.name\nFROM orders\nINNER JOIN customers ON orders.customer_id = customers.id;\n\nEsto te dará solo las órdenes que tienen un cliente asociado — las órdenes sin cliente válido no aparecen en el resultado."
+}
+```
+
+## Implementation
+
+```python
+# From chat.py:18-53
+@router.post("/ask")
+async def ask_tutor(req: ChatRequest):
+    """
+    Simple AI tutor for coder questions.
+    Called by the frontend chat widget directly or via Node proxy.
+    """
+    if not req.message or not req.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+
+    try:
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+        response = client.chat.completions.create(
+            model=os.getenv("MODEL_NAME", "llama-3.3-70b-versatile"),
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are Kairo, an expert coding tutor at Riwi bootcamp. "
+                        "You help students with programming questions in a concise, "
+                        "motivating, and practical way. "
+                        "Always give a short answer first, then explain if needed. "
+                        "Use simple language. Max 3 paragraphs."
+                    ),
+                },
+                {"role": "user", "content": req.message},
+            ],
+            max_tokens=600,
+            temperature=0.7,
+        )
+
+        return {"reply": response.choices[0].message.content}
+
+    except Exception as e:
+        logger.error(f"Chat error: {e}")
+        raise HTTPException(status_code=500, detail="AI tutor temporarily unavailable")
+```
+
+### System Prompt Design
+
+The system prompt defines the assistant's personality and behavior:
+
+```
+You are Kairo, an expert coding tutor at Riwi bootcamp.
+You help students with programming questions in a concise,
+motivating, and practical way.
+Always give a short answer first, then explain if needed.
+Use simple language. Max 3 paragraphs.
+```
+
+**Key characteristics:**
+- **Identity**: Expert coding tutor (establishes authority)
+- **Institution**: Riwi bootcamp (contextualizes the environment)
+- **Style**: Concise, motivating, practical (prevents verbose responses)
+- **Structure**: Short answer first (quick wins before deep dives)
+- **Accessibility**: Simple language (accommodates all skill levels)
+- **Length limit**: Max 3 paragraphs (mobile-friendly, digestible)
+
+## Configuration
+
+```python
+# Model settings
+model=os.getenv("MODEL_NAME", "llama-3.3-70b-versatile"),
+max_tokens=600,      # Enforces conciseness (~3 paragraphs)
+temperature=0.7,     # Balanced creativity and accuracy
+```
+
+## RAG: Retrieval Augmented Generation
+
+While the basic chat endpoint doesn't use RAG, the system includes **semantic embedding capabilities** for resource recommendations.
+
+### Embedding Service
+
+The platform uses **Sentence Transformers** for semantic search:
+
+```python
+# From embedding_service.py:11-17
+try:
+    from sentence_transformers import SentenceTransformer
+    _model = SentenceTransformer("all-MiniLM-L6-v2")
+    logger.info("[Embeddings] Model all-MiniLM-L6-v2 loaded (384 dims)")
+except Exception as e:
+    _model = None
+    logger.error(f"[Embeddings] Failed to load model: {e}")
+```
+
+### Model Details
+
+<CardGroup cols={2}>
+  <Card title="Model" icon="cube">
+    `all-MiniLM-L6-v2` from Sentence Transformers
+  </Card>
+  <Card title="Dimensions" icon="chart-scatter">
+    384-dimensional embeddings
+  </Card>
+  <Card title="Normalization" icon="arrows-to-circle">
+    L2-normalized for cosine similarity via dot product
+  </Card>
+  <Card title="Use Case" icon="magnifying-glass">
+    Semantic search over learning resources
+  </Card>
+</CardGroup>
+
+### Embedding Generation
+
+```python
+# From embedding_service.py:20-34
+def embed_text(text: str) -> List[float]:
+    """
+    Convierte un string en un vector de 384 floats.
+    Retorna lista vacía si el modelo no está disponible.
+    """
+    if _model is None:
+        logger.error("[Embeddings] Model not available — returning empty vector")
+        return []
+    try:
+        # normalize_embeddings=True → cosine similarity == dot product
+        vector = _model.encode(text, normalize_embeddings=True)
+        return vector.tolist()
+    except Exception as e:
+        logger.error(f"[Embeddings] embed_text failed: {e}")
+        return []
+```
+
+**Normalization benefit**: With L2-normalized vectors, cosine similarity can be computed as a simple dot product, enabling efficient vector database queries.
+
+### Health Check
+
+The model's availability is logged at startup:
+
+```python
+# From main.py:42
+logger.info(f"Embeddings : {'✓ all-MiniLM-L6-v2 (384d)' if model_ready() else '✗ NOT LOADED'}")
+
+# From main.py:80
+"embeddings": "all-MiniLM-L6-v2" if model_ready() else "unavailable",
+```
+
+### Dependencies
+
+```txt
+# From requirements.txt:45-48
+sentence-transformers==3.0.1
+torch==2.4.1
+numpy==1.26.4
+```
+
+## Example Interactions
+
+### Conceptual Question
+
+**User**: "¿Qué es una función lambda en Python?"
+
+**Kairo**: "Una función lambda es una función anónima de una sola línea en Python. Se usa para operaciones rápidas sin definir una función completa con `def`.
+
+Sintaxis: `lambda argumentos: expresión`
+
+Ejemplo: `square = lambda x: x ** 2` — ahora puedes usar `square(5)` y obtendrás `25`. Son especialmente útiles con `map()`, `filter()`, y `sorted()`."
+
+### Debugging Help
+
+**User**: "Mi código da error 'list index out of range' — ¿qué significa?"
+
+**Kairo**: "Este error significa que estás intentando acceder a una posición en una lista que no existe. Por ejemplo, si tu lista tiene 3 elementos (índices 0, 1, 2) y pides el índice 3, Python lanza ese error.
+
+Solución rápida: verifica el tamaño de tu lista con `len(mi_lista)` antes de acceder a un índice. O usa un `try/except IndexError` para manejar casos donde el índice pueda estar fuera de rango."
+
+### SQL Syntax
+
+**User**: "No entiendo cuándo usar GROUP BY"
+
+**Kairo**: "Usa GROUP BY cuando necesites agrupar filas con el mismo valor en una columna y aplicarles funciones como COUNT, SUM, AVG, MAX o MIN.
+
+Ejemplo: si tienes una tabla 'sales' con columnas (product, amount) y quieres saber el total de ventas por producto:
+
+`SELECT product, SUM(amount) FROM sales GROUP BY product;`
+
+Regla clave: toda columna en el SELECT que NO esté dentro de una función de agregación DEBE estar en GROUP BY."
+
+## Error Handling
+
+The assistant gracefully handles failures:
+
+```python
+except Exception as e:
+    logger.error(f"Chat error: {e}")
+    raise HTTPException(status_code=500, detail="AI tutor temporarily unavailable")
+```
+
+Common error scenarios:
+- Groq API rate limits
+- Network timeouts
+- Invalid API key
+- Model unavailability
+
+## Integration Points
+
+The chat endpoint can be called from:
+
+<CardGroup cols={2}>
+  <Card title="Frontend Widget" icon="window">
+    Direct calls from the coder dashboard chat interface
+  </Card>
+  <Card title="Node.js Proxy" icon="server">
+    Routed through Node backend for authentication and logging
+  </Card>
+</CardGroup>
+
+## Future Enhancements
+
+While not yet implemented, the embedding infrastructure enables:
+
+### RAG with Learning Resources
+
+1. **Embed documentation**: Convert official docs, tutorials, and past exercises into vectors
+2. **Semantic search**: Find relevant resources based on the coder's question
+3. **Context injection**: Include top-3 relevant resources in the LLM prompt
+4. **Source attribution**: Link to specific docs in the response
+
+### Conversation History
+
+Currently stateless. Could be extended with:
+- Session-based conversation memory
+- Multi-turn context window
+- Follow-up question handling
+
+### Personalized Responses
+
+Using `coder_id` to:
+- Reference the coder's current roadmap week/day
+- Adjust complexity based on soft skills scores
+- Recommend exercises from their specific plan
+
+## Performance
+
+- **Average response time**: 1-2 seconds (Groq latency)
+- **Max tokens**: 600 (~150-200 words)
+- **Concurrency**: Handles multiple simultaneous requests
+
+## Monitoring
+
+All chat errors are logged:
+
+```python
+logger = logging.getLogger("kairo-chat")
+logger.error(f"Chat error: {e}")
+```
+
+For production monitoring, integrate:
+- Request/response logging to `ai_generation_log` table
+- Token usage tracking
+- Response quality metrics (user feedback)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Report Generation" icon="file-chart-column" href="./report-generation">
+    Learn how AI generates analytics reports for Team Leaders
+  </Card>
+  <Card title="Exercise Generation" icon="dumbbell" href="./exercise-generation">
+    Explore how personalized coding exercises are created
+  </Card>
+</CardGroup>

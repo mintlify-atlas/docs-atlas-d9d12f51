@@ -1,0 +1,464 @@
+---
+title: 'Authentication API'
+description: 'User registration, login, OAuth, and session management endpoints'
+---
+
+## Overview
+
+The Authentication API handles user registration with OTP verification, email/password login, OAuth (Google and GitHub), and session management. All authentication uses session-based cookies.
+
+## Registration
+
+### Register User
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com",
+    "password": "securePassword123",
+    "fullName": "John Doe",
+    "role": "coder",
+    "clanId": 1
+  }'
+```
+</RequestExample>
+
+Creates a new user account and sends a 6-digit OTP code via email. The user must verify their email before they can log in.
+
+**POST** `/api/auth/register`
+
+<ParamField body="email" type="string" required>
+  User's email address
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  User's password (will be hashed with bcrypt)
+</ParamField>
+
+<ParamField body="fullName" type="string" required>
+  User's full name
+</ParamField>
+
+<ParamField body="role" type="string" default="coder">
+  User role: `coder` or `tl`
+</ParamField>
+
+<ParamField body="clanId" type="number">
+  ID of the clan to assign the user to
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "message": "Código enviado. Verifica tu correo para completar el registro.",
+  "email": "user@example.com"
+}
+```
+</ResponseExample>
+
+<ResponseField name="message" type="string">
+  Success message in Spanish
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The email address where the OTP was sent
+</ResponseField>
+
+### Verify OTP
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/auth/verify-otp \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com",
+    "code": "123456"
+  }'
+```
+</RequestExample>
+
+Verifies the OTP code sent during registration. Upon successful verification, the user account is created in the database and a session is started.
+
+**POST** `/api/auth/verify-otp`
+
+<ParamField body="email" type="string" required>
+  Email address used during registration
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  6-digit OTP code received via email
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "fullName": "John Doe",
+    "role": "coder",
+    "clanId": 1,
+    "firstLogin": true
+  }
+}
+```
+</ResponseExample>
+
+<ResponseField name="success" type="boolean">
+  Indicates successful verification
+</ResponseField>
+
+<ResponseField name="user" type="object">
+  User information object
+  <Expandable title="properties">
+    <ResponseField name="id" type="number">
+      User's unique identifier
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email address
+    </ResponseField>
+    <ResponseField name="fullName" type="string">
+      User's full name
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      User role: `coder` or `tl`
+    </ResponseField>
+    <ResponseField name="clanId" type="number">
+      Clan identifier
+    </ResponseField>
+    <ResponseField name="firstLogin" type="boolean">
+      Whether this is the user's first login (triggers onboarding)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Resend OTP
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/auth/resend-otp \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com"
+  }'
+```
+</RequestExample>
+
+Resends the OTP verification code. Rate limited to 3 requests per 10 minutes.
+
+**POST** `/api/auth/resend-otp`
+
+<ParamField body="email" type="string" required>
+  Email address to resend OTP to
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "message": "OTP reenviado."
+}
+```
+</ResponseExample>
+
+## Login
+
+### Email/Password Login
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com",
+    "password": "securePassword123"
+  }'
+```
+</RequestExample>
+
+Authenticates a user with email and password. Returns user information and sets a session cookie.
+
+**POST** `/api/auth/login`
+
+<ParamField body="email" type="string" required>
+  User's email address
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  User's password
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "fullName": "John Doe",
+    "role": "coder",
+    "clanId": 1,
+    "firstLogin": false
+  }
+}
+```
+
+```json OTP Required
+{
+  "requiresOtp": true,
+  "error": "Debes verificar tu correo antes de ingresar. Te enviamos un nuevo código."
+}
+```
+</ResponseExample>
+
+<ResponseField name="success" type="boolean">
+  Login success indicator
+</ResponseField>
+
+<ResponseField name="user" type="object">
+  User information (same structure as verify-otp response)
+</ResponseField>
+
+<ResponseField name="requiresOtp" type="boolean">
+  If true, user must verify their email before logging in
+</ResponseField>
+
+## OAuth Authentication
+
+### GitHub OAuth
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/auth/github
+```
+</RequestExample>
+
+Initiates GitHub OAuth flow. Redirects to GitHub for authentication.
+
+**GET** `/api/auth/github`
+
+This endpoint redirects to GitHub's OAuth consent screen. After authentication, GitHub redirects back to `/api/auth/github/callback`.
+
+<Note>
+OAuth users are automatically marked as verified and skip OTP verification.
+</Note>
+
+### Google OAuth
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/auth/google
+```
+</RequestExample>
+
+Initiates Google OAuth flow. Redirects to Google for authentication.
+
+**GET** `/api/auth/google`
+
+<ParamField query="scope" type="string" default="profile,email">
+  OAuth scopes requested from Google
+</ParamField>
+
+After successful authentication, Google redirects to `/api/auth/google/callback` and the user is redirected to:
+- `/src/views/coder/onboarding.html` if `firstLogin === true`
+- `/src/views/coder/dashboard.html` otherwise
+
+## Session Management
+
+### Check Authentication Status
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/auth/check \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Checks if the current session is authenticated and returns user information.
+
+**GET** `/api/auth/check`
+
+<ResponseExample>
+```json Authenticated
+{
+  "authenticated": true,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "fullName": "John Doe",
+    "role": "coder",
+    "clanId": 1,
+    "firstLogin": false
+  }
+}
+```
+
+```json Not Authenticated
+{
+  "authenticated": false
+}
+```
+</ResponseExample>
+
+### Get Current User
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/auth/me \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Returns the currently authenticated user's information. Requires authentication.
+
+**GET** `/api/auth/me`
+
+Returns the same response structure as `/api/auth/check`.
+
+### Logout
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/auth/logout \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Destroys the user's session and clears the session cookie.
+
+**POST** `/api/auth/logout`
+
+<ResponseExample>
+```json Response
+{
+  "message": "Sesión cerrada."
+}
+```
+</ResponseExample>
+
+## Profile Management
+
+### Update Profile
+
+<RequestExample>
+```bash cURL
+curl -X PATCH https://api.kairo.com/api/auth/profile \
+  -H "Content-Type: application/json" \
+  -H "Cookie: connect.sid=s%3A..." \
+  -d '{
+    "fullName": "Jane Doe",
+    "clanId": 2
+  }'
+```
+</RequestExample>
+
+Updates the authenticated user's profile information.
+
+**PATCH** `/api/auth/profile`
+
+<ParamField body="fullName" type="string">
+  Updated full name
+</ParamField>
+
+<ParamField body="clanId" type="number">
+  Updated clan ID
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "full_name": "Jane Doe",
+    "clan": 2,
+    "role": "coder"
+  }
+}
+```
+</ResponseExample>
+
+### Complete Onboarding
+
+<RequestExample>
+```bash cURL
+curl -X PATCH https://api.kairo.com/api/auth/complete-onboarding \
+  -H "Content-Type: application/json" \
+  -H "Cookie: connect.sid=s%3A..." \
+  -d '{
+    "clanId": 1
+  }'
+```
+</RequestExample>
+
+Marks the user's onboarding as complete by setting `first_login` to `false`. Only available to users with role `coder`.
+
+**PATCH** `/api/auth/complete-onboarding`
+
+<ParamField body="clanId" type="number">
+  Clan ID to assign (optional, can be set during registration)
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "message": "Onboarding completado."
+}
+```
+</ResponseExample>
+
+## Error Responses
+
+All endpoints may return the following error responses:
+
+<ResponseExample>
+```json 401 Unauthorized
+{
+  "error": "Credenciales inválidas."
+}
+```
+
+```json 403 Forbidden (OTP Not Verified)
+{
+  "requiresOtp": true,
+  "error": "Debes verificar tu correo antes de ingresar. Te enviamos un nuevo código."
+}
+```
+
+```json 409 Conflict
+{
+  "error": "El correo ya está registrado."
+}
+```
+
+```json 429 Too Many Requests
+{
+  "error": "Demasiados intentos. Regístrate de nuevo."
+}
+```
+
+```json 500 Internal Server Error
+{
+  "error": "Error al iniciar el registro."
+}
+```
+</ResponseExample>
+
+## Authentication Flow
+
+1. **Registration**: User submits email, password, and profile info to `/register`
+2. **OTP Sent**: System generates 6-digit code and emails it (expires in 15 minutes)
+3. **Verification**: User submits code to `/verify-otp`
+4. **Account Created**: User record created in database with `otp_verified: true`
+5. **Session Started**: User is logged in automatically after verification
+6. **Onboarding**: If `firstLogin === true`, user completes onboarding flow
+7. **Dashboard Access**: User can access protected routes
+
+<Note>
+OAuth users (Google/GitHub) skip steps 2-4 and are considered verified immediately.
+</Note>

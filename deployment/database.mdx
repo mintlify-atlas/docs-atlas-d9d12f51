@@ -1,0 +1,945 @@
+---
+title: 'Database Schema'
+description: 'PostgreSQL database structure, tables, and relationships for Kairo'
+icon: 'database'
+---
+
+Kairo uses PostgreSQL 14+ hosted on Supabase with advanced features including custom enum types, Row Level Security (RLS), and comprehensive indexing.
+
+## Database Overview
+
+<CardGroup cols={2}>
+  <Card title="Engine" icon="server">
+    **PostgreSQL 14+**
+    
+    Hosted on Supabase with connection pooling
+  </Card>
+  
+  <Card title="Tables" icon="table">
+    **14 Core Tables**
+    
+    Users, assessments, plans, activities, and analytics
+  </Card>
+  
+  <Card title="Security" icon="shield">
+    **Row Level Security**
+    
+    Fine-grained access control per user role
+  </Card>
+  
+  <Card title="Enums" icon="list">
+    **7 Custom Types**
+    
+    Ensures data integrity with type safety
+  </Card>
+</CardGroup>
+
+---
+
+## Architecture
+
+The database schema is organized into logical modules:
+
+```
+KAIRO DATABASE
+├── User Management (users, soft_skills_assessment)
+├── Academic Content (modules, topics, moodle_progress)
+├── Personalized Learning (complementary_plans, plan_activities, activity_progress)
+├── Communication (tl_feedback, evidence_submissions)
+├── Analytics (risk_flags, ai_reports, ai_generation_log)
+└── Security (RLS policies per table)
+```
+
+---
+
+## Enum Types
+
+Kairo uses PostgreSQL enums to enforce data integrity and provide type safety:
+
+### role_enum
+
+```sql
+CREATE TYPE role_enum AS ENUM ('coder', 'tl');
+```
+
+**Values:**
+- `coder` - Students in the bootcamp
+- `tl` - Team Leaders (instructors/mentors)
+
+**Used in:** `users.role`
+
+### learning_style_enum
+
+```sql
+CREATE TYPE learning_style_enum AS ENUM ('visual', 'auditory', 'kinesthetic', 'mixed');
+```
+
+**Values:**
+- `visual` - Learns best through visual content
+- `auditory` - Learns best through listening
+- `kinesthetic` - Learns best through hands-on practice
+- `mixed` - Combination of learning styles
+
+**Used in:** `soft_skills_assessment.learning_style`
+
+### activity_type_enum
+
+```sql
+CREATE TYPE activity_type_enum AS ENUM ('guided', 'semi_guided', 'autonomous');
+```
+
+**Values:**
+- `guided` - Step-by-step instructions with high support
+- `semi_guided` - Some guidance with room for exploration
+- `autonomous` - Self-directed learning activities
+
+**Used in:** `plan_activities.activity_type`
+
+### feedback_type_enum
+
+```sql
+CREATE TYPE feedback_type_enum AS ENUM ('weekly', 'activity', 'general');
+```
+
+**Values:**
+- `weekly` - Weekly progress feedback
+- `activity` - Specific activity feedback
+- `general` - General mentorship messages
+
+**Used in:** `tl_feedback.feedback_type`
+
+### risk_level_enum
+
+```sql
+CREATE TYPE risk_level_enum AS ENUM ('low', 'medium', 'high');
+```
+
+**Values:**
+- `low` - Student is on track
+- `medium` - Some concerns, needs monitoring
+- `high` - At risk of falling behind
+
+**Used in:** `risk_flags.risk_level`, `ai_reports.risk_level`
+
+### report_target_enum
+
+```sql
+CREATE TYPE report_target_enum AS ENUM ('coder', 'clan', 'cohort');
+```
+
+**Values:**
+- `coder` - Individual student report
+- `clan` - Clan-level analytics (Turing, Tesla, McCarthy)
+- `cohort` - Entire cohort overview
+
+**Used in:** `ai_reports.target_type`
+
+### ai_agent_enum
+
+```sql
+CREATE TYPE ai_agent_enum AS ENUM ('learning_plan', 'report_generator', 'risk_detector');
+```
+
+**Values:**
+- `learning_plan` - AI agent that generates personalized 4-week plans
+- `report_generator` - AI agent that creates TL reports
+- `risk_detector` - AI agent that identifies at-risk students
+
+**Used in:** `ai_generation_log.agent_type`
+
+### priority_level_enum
+
+```sql
+CREATE TYPE priority_level_enum AS ENUM ('low', 'medium', 'high');
+```
+
+**Values:**
+- `high` - Critical, top priority (2 cards)
+- `medium` - Important (2 cards)
+- `low` - Complementary (2 cards)
+
+**Used in:** `complementary_plans.priority_level`
+
+See `database/schema.sql:40-58` for enum definitions.
+
+---
+
+## Core Tables
+
+### users
+
+Stores all system users (both coders and team leaders).
+
+```sql
+CREATE TABLE users (
+  id SERIAL PRIMARY KEY,
+  email VARCHAR(100) UNIQUE NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  full_name VARCHAR(150) NOT NULL,
+  role role_enum NOT NULL,
+  clan_id VARCHAR(50),
+  first_login BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**Key Fields:**
+- `role` - Either 'coder' or 'tl'
+- `clan_id` - For coders: "Turing", "Tesla", or "McCarthy"
+- `first_login` - Triggers onboarding flow
+
+**Indexes:**
+- `idx_users_email` on `email`
+- `idx_users_role` on `role`
+- `idx_users_clan_id` on `clan_id`
+
+**Source:** `database/schema.sql:63-77`
+
+### soft_skills_assessment
+
+Initial soft skills evaluation completed by coders on first login.
+
+```sql
+CREATE TABLE soft_skills_assessment (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL UNIQUE,
+  autonomy INT NOT NULL CHECK (autonomy BETWEEN 1 AND 5),
+  time_management INT NOT NULL CHECK (time_management BETWEEN 1 AND 5),
+  problem_solving INT NOT NULL CHECK (problem_solving BETWEEN 1 AND 5),
+  communication INT NOT NULL CHECK (communication BETWEEN 1 AND 5),
+  teamwork INT NOT NULL CHECK (teamwork BETWEEN 1 AND 5),
+  learning_style learning_style_enum NOT NULL,
+  raw_answers JSONB,
+  assessed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+**Key Fields:**
+- All skills rated 1-5 (enforced by CHECK constraint)
+- `learning_style` - Visual, auditory, kinesthetic, or mixed
+- `raw_answers` - JSONB storing complete questionnaire responses
+
+**Purpose:** Used by AI to personalize learning plans based on soft skills profile.
+
+**Source:** `database/schema.sql:85-101`
+
+### modules
+
+Bootcamp curriculum modules (Backend, Frontend, DevOps, etc.).
+
+```sql
+CREATE TABLE modules (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  description TEXT,
+  total_weeks INT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**Example data:**
+- Backend Development (8 weeks)
+- Frontend Development (6 weeks)
+- DevOps & Cloud (4 weeks)
+
+**Source:** `database/schema.sql:107-114`
+
+### moodle_progress
+
+Tracks each coder's academic progress from Moodle LMS.
+
+```sql
+CREATE TABLE moodle_progress (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  module_id INT NOT NULL,
+  current_week INT NOT NULL,
+  weeks_completed JSONB DEFAULT '[]'::jsonb,
+  struggling_topics TEXT[] DEFAULT '{}',
+  average_score DECIMAL(5,2) DEFAULT 0,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (coder_id, module_id),
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
+);
+```
+
+**Key Fields:**
+- `weeks_completed` - JSONB array of completed week numbers
+- `struggling_topics` - Array of topic names where coder struggles
+- `average_score` - Overall performance metric (0-100)
+
+**Indexes:**
+- `idx_moodle_coder` on `coder_id`
+- `idx_moodle_score` on `average_score`
+
+**Source:** `database/schema.sql:121-138`
+
+### complementary_plans
+
+AI-generated personalized 4-week learning plans (the "6 Cards" system).
+
+```sql
+CREATE TABLE complementary_plans (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  module_id INT NOT NULL,
+  plan_content JSONB NOT NULL,
+  priority_level priority_level_enum DEFAULT 'medium',
+  soft_skills_snapshot JSONB,
+  moodle_status_snapshot JSONB,
+  is_active BOOLEAN DEFAULT TRUE,
+  generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
+);
+```
+
+**Key Fields:**
+- `plan_content` - JSONB containing the full AI-generated plan structure
+- `priority_level` - 2 high, 2 medium, 2 low (total 6 cards)
+- `soft_skills_snapshot` - Soft skills at time of generation
+- `moodle_status_snapshot` - Academic status at time of generation
+- `is_active` - Only active plans are shown to coders
+
+**Priority Distribution:**
+Each coder gets 6 active cards:
+- 2 cards with `priority_level = 'high'` (most critical)
+- 2 cards with `priority_level = 'medium'` (important)
+- 2 cards with `priority_level = 'low'` (complementary)
+
+**Indexes:**
+- `idx_plans_coder` on `coder_id`
+- `idx_plans_active` on `is_active`
+- `idx_plans_priority` on `priority_level`
+
+**Source:** `database/schema.sql:179-199`
+
+### plan_activities
+
+Daily activities within each learning plan.
+
+```sql
+CREATE TABLE plan_activities (
+  id SERIAL PRIMARY KEY,
+  plan_id INT NOT NULL,
+  day_number INT NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  description TEXT,
+  estimated_time_minutes INT,
+  activity_type activity_type_enum,
+  skill_focus VARCHAR(100),
+  FOREIGN KEY (plan_id) REFERENCES complementary_plans(id) ON DELETE CASCADE
+);
+```
+
+**Key Fields:**
+- `day_number` - Day 1-28 (4 weeks)
+- `activity_type` - Guided, semi_guided, or autonomous
+- `skill_focus` - E.g., "API Design", "Error Handling", "Communication"
+
+**Source:** `database/schema.sql:204-215`
+
+### activity_progress
+
+Tracks which activities each coder has completed.
+
+```sql
+CREATE TABLE activity_progress (
+  id SERIAL PRIMARY KEY,
+  activity_id INT NOT NULL,
+  coder_id INT NOT NULL,
+  completed BOOLEAN DEFAULT FALSE,
+  reflection_text TEXT,
+  time_spent_minutes INT,
+  completed_at TIMESTAMP NULL,
+  UNIQUE (activity_id, coder_id),
+  FOREIGN KEY (activity_id) REFERENCES plan_activities(id) ON DELETE CASCADE,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+**Key Fields:**
+- `completed` - Boolean flag
+- `reflection_text` - Coder's reflection on what they learned
+- `time_spent_minutes` - Actual time spent (vs. estimated)
+
+**Indexes:**
+- `idx_progress_completed` on `completed`
+
+**Source:** `database/schema.sql:225-242`
+
+### tl_feedback
+
+Messages and feedback from Team Leaders to coders.
+
+```sql
+CREATE TABLE tl_feedback (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  tl_id INT NOT NULL,
+  plan_id INT,
+  feedback_text TEXT NOT NULL,
+  feedback_type feedback_type_enum,
+  is_read BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (tl_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (plan_id) REFERENCES complementary_plans(id) ON DELETE SET NULL
+);
+```
+
+**Key Fields:**
+- `is_read` - `false` = red notification dot in UI
+- `feedback_type` - Weekly, activity-specific, or general
+- `plan_id` - Optional reference to specific plan
+
+**Notification System:**
+1. TL sends feedback → `is_read = false`
+2. Red dot appears in coder's UI
+3. Coder reads message → Frontend updates `is_read = true`
+4. Red dot disappears
+
+**Indexes:**
+- `idx_feedback_is_read` on `is_read`
+- `idx_feedback_coder_unread` on `(coder_id, is_read)` - optimized for unread queries
+
+**Source:** `database/schema.sql:269-290`
+
+### risk_flags
+
+Automatic alerts for at-risk students.
+
+```sql
+CREATE TABLE risk_flags (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  risk_level risk_level_enum NOT NULL,
+  reason TEXT NOT NULL,
+  auto_detected BOOLEAN DEFAULT TRUE,
+  detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  resolved BOOLEAN DEFAULT FALSE,
+  resolved_at TIMESTAMP NULL,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+**Risk Detection Logic:**
+- **High risk:** `autonomy <= 2 AND average_score < 70`
+- **Medium risk:** `autonomy <= 2 OR average_score < 70`
+- **Low risk:** All other cases
+
+**Key Fields:**
+- `auto_detected` - `true` if detected by AI, `false` if flagged by TL
+- `resolved` - TL can mark as resolved after intervention
+
+**Source:** `database/schema.sql:296-311`
+
+### ai_generation_log
+
+Audit trail of all AI operations.
+
+```sql
+CREATE TABLE ai_generation_log (
+  id SERIAL PRIMARY KEY,
+  coder_id INT,
+  agent_type ai_agent_enum NOT NULL,
+  input_payload JSONB NOT NULL,
+  output_payload JSONB NOT NULL,
+  model_name VARCHAR(100),
+  execution_time_ms INT,
+  success BOOLEAN DEFAULT TRUE,
+  error_message TEXT,
+  generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE SET NULL
+);
+```
+
+**Purpose:**
+- Track which AI agent was used
+- Store input/output for debugging
+- Monitor AI performance and costs
+- Audit compliance
+
+**Agent Types:**
+- `learning_plan` - Personalized plan generation
+- `report_generator` - TL analytics reports
+- `risk_detector` - At-risk student identification
+
+**Source:** `database/schema.sql:337-356`
+
+---
+
+## Database Views
+
+### v_coder_dashboard
+
+Pre-computed view for coder dashboard data.
+
+```sql
+CREATE VIEW v_coder_dashboard AS
+SELECT 
+  u.id,
+  u.email,
+  u.full_name,
+  u.clan_id,
+  ssa.autonomy,
+  ssa.time_management,
+  ssa.learning_style,
+  m.name AS module_name,
+  mp.current_week,
+  mp.average_score,
+  COUNT(DISTINCT pa.id) AS total_activities,
+  SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END) AS completed_activities,
+  ROUND((SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END)::NUMERIC / 
+         NULLIF(COUNT(DISTINCT pa.id), 0)) * 100, 2) AS completion_percentage
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN modules m ON mp.module_id = m.id
+LEFT JOIN complementary_plans cp ON u.id = cp.coder_id AND cp.is_active = TRUE
+LEFT JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder'
+GROUP BY u.id, u.email, u.full_name, u.clan_id, ssa.autonomy, 
+         ssa.time_management, ssa.learning_style, m.name, mp.current_week, mp.average_score;
+```
+
+**Returns:**
+- Personal info and clan
+- Soft skills profile
+- Current module and week
+- Activity completion percentage
+
+**Source:** `database/schema.sql:362-387`
+
+### v_coder_risk_analysis
+
+Risk assessment view for Team Leaders.
+
+```sql
+CREATE VIEW v_coder_risk_analysis AS
+SELECT 
+  u.id,
+  u.email,
+  u.full_name,
+  ssa.autonomy,
+  ssa.time_management,
+  mp.average_score,
+  COALESCE(rf.risk_level, 'low'::risk_level_enum) AS current_risk_level,
+  CASE 
+    WHEN ssa.autonomy <= 2 AND mp.average_score < 70 THEN 'high'::risk_level_enum
+    WHEN ssa.autonomy <= 2 OR mp.average_score < 70 THEN 'medium'::risk_level_enum
+    ELSE 'low'::risk_level_enum
+  END AS calculated_risk_level,
+  COUNT(DISTINCT pa.id) AS total_activities,
+  SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END) AS completed_activities
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = FALSE
+LEFT JOIN complementary_plans cp ON u.id = cp.coder_id AND cp.is_active = TRUE
+LEFT JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder'
+GROUP BY u.id, u.email, u.full_name, ssa.autonomy, ssa.time_management, 
+         mp.average_score, rf.risk_level;
+```
+
+**Returns:**
+- Current risk flags
+- Calculated risk level based on metrics
+- Activity completion stats
+
+**Source:** `database/schema.sql:391-417`
+
+---
+
+## Row Level Security (RLS)
+
+Kairo implements comprehensive RLS policies to ensure data privacy and security.
+
+### Policy Overview
+
+<Info>
+All tables have RLS enabled. Policies are defined in `database/rls_policies.sql`.
+</Info>
+
+### Key Policies
+
+#### Users Table
+
+```sql
+-- Coders see only their own profile
+CREATE POLICY "users_own_profile"
+  ON users FOR SELECT
+  USING (id = auth.uid()::int);
+
+-- TLs see all users
+CREATE POLICY "users_tl_sees_all"
+  ON users FOR SELECT
+  USING (auth.jwt()->>'role' = 'tl' OR id = auth.uid()::int);
+```
+
+**Source:** `database/rls_policies.sql:30-37`
+
+#### Complementary Plans (6 Cards)
+
+```sql
+-- Coders see only their own plans
+CREATE POLICY "plans_own_plans"
+  ON complementary_plans FOR SELECT
+  USING (coder_id = auth.uid()::int);
+
+-- TLs see all plans
+CREATE POLICY "plans_tl_sees_all"
+  ON complementary_plans FOR SELECT
+  USING (auth.jwt()->>'role' = 'tl');
+
+-- Only TLs can create/edit plans
+CREATE POLICY "plans_tl_create"
+  ON complementary_plans FOR INSERT
+  WITH CHECK (auth.jwt()->>'role' = 'tl');
+```
+
+**Source:** `database/rls_policies.sql:145-162`
+
+#### TL Feedback & Notifications
+
+```sql
+-- Coders see feedback they receive
+CREATE POLICY "feedback_own_feedback"
+  ON tl_feedback FOR SELECT
+  USING (coder_id = auth.uid()::int);
+
+-- Coders can mark feedback as read
+CREATE POLICY "feedback_coder_mark_read"
+  ON tl_feedback FOR UPDATE
+  USING (coder_id = auth.uid()::int AND auth.jwt()->>'role' = 'coder');
+```
+
+**Source:** `database/rls_policies.sql:236-258`
+
+### Policy Pattern
+
+All RLS policies follow this pattern:
+1. **Coders** - See only their own data
+2. **Team Leaders** - See all data
+3. **Modifications** - Coders edit their own, TLs have broader permissions
+
+---
+
+## Migrations
+
+Migrations are stored in `database/migrations/` and should be run in order.
+
+### Available Migrations
+
+<Steps>
+  <Step title="001_add_clans_and_priority_and_notifications.sql">
+    Adds support for:
+    - Clan system (Turing, Tesla, McCarthy)
+    - Priority levels for 6 Cards system
+    - Notification system with `is_read` flag
+    
+    **Run this first** to enable the complete 6 Cards feature.
+    
+    **Source:** `database/migrations/001_add_clans_and_priority_and_notifications.sql`
+  </Step>
+  
+  <Step title="002_add_raw_answers_to_soft_skills.sql">
+    Adds `raw_answers JSONB` column to store complete questionnaire responses.
+  </Step>
+  
+  <Step title="005_create_user_profiles.sql">
+    Additional user profile enhancements (if needed).
+  </Step>
+</Steps>
+
+### Running Migrations
+
+<Tabs>
+  <Tab title="Supabase Dashboard">
+    1. Navigate to SQL Editor in Supabase
+    2. Copy contents of migration file
+    3. Paste and execute
+    4. Verify successful execution
+  </Tab>
+  
+  <Tab title="psql Command Line">
+    ```bash
+    psql -U postgres -d your_database -f database/migrations/001_add_clans_and_priority_and_notifications.sql
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Database Setup Guide
+
+<Steps>
+  <Step title="Create Supabase Project">
+    1. Sign up at [supabase.com](https://supabase.com)
+    2. Create a new project
+    3. Note your project credentials:
+       - `SUPABASE_URL`
+       - `SUPABASE_ANON_KEY`
+       - `SUPABASE_SERVICE_KEY`
+       - Database connection details
+  </Step>
+  
+  <Step title="Execute Schema">
+    Navigate to SQL Editor in Supabase and run:
+    
+    ```sql
+    -- Copy and paste contents of database/schema.sql
+    ```
+    
+    This creates:
+    - 7 enum types
+    - 14 tables
+    - All indexes
+    - 2 views
+  </Step>
+  
+  <Step title="Apply RLS Policies">
+    In SQL Editor, run:
+    
+    ```sql
+    -- Copy and paste contents of database/rls_policies.sql
+    ```
+    
+    This enables RLS and creates all security policies.
+  </Step>
+  
+  <Step title="Run Migrations">
+    Execute migration files in order:
+    
+    ```sql
+    -- 001_add_clans_and_priority_and_notifications.sql
+    -- 002_add_raw_answers_to_soft_skills.sql
+    ```
+  </Step>
+  
+  <Step title="Verify Setup">
+    Check that all tables exist:
+    
+    ```sql
+    SELECT table_name 
+    FROM information_schema.tables 
+    WHERE table_schema = 'public'
+    ORDER BY table_name;
+    ```
+    
+    Expected tables:
+    - activity_progress
+    - ai_generation_log
+    - ai_reports
+    - coder_struggling_topics
+    - complementary_plans
+    - evidence_submissions
+    - modules
+    - moodle_progress
+    - plan_activities
+    - risk_flags
+    - soft_skills_assessment
+    - tl_feedback
+    - topics
+    - users
+  </Step>
+</Steps>
+
+---
+
+## Common Queries
+
+### Get Coder's 6 Cards (Ordered by Priority)
+
+```sql
+SELECT * FROM complementary_plans
+WHERE coder_id = 123 AND is_active = true
+ORDER BY 
+  CASE priority_level
+    WHEN 'high' THEN 1
+    WHEN 'medium' THEN 2
+    WHEN 'low' THEN 3
+  END;
+```
+
+### Get Unread Notifications for a Coder
+
+```sql
+SELECT * FROM tl_feedback
+WHERE coder_id = 123 AND is_read = false
+ORDER BY created_at DESC;
+```
+
+### Mark Notification as Read
+
+```sql
+UPDATE tl_feedback
+SET is_read = true
+WHERE id = 456 AND coder_id = 123;
+```
+
+### Get Coders by Clan
+
+```sql
+SELECT * FROM users
+WHERE clan_id = 'Turing' AND role = 'coder'
+ORDER BY full_name;
+```
+
+### Get At-Risk Students
+
+```sql
+SELECT 
+  u.full_name,
+  u.email,
+  rf.risk_level,
+  rf.reason,
+  mp.average_score,
+  ssa.autonomy
+FROM risk_flags rf
+JOIN users u ON rf.coder_id = u.id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+WHERE rf.resolved = false
+  AND rf.risk_level IN ('medium', 'high')
+ORDER BY 
+  CASE rf.risk_level
+    WHEN 'high' THEN 1
+    WHEN 'medium' THEN 2
+  END;
+```
+
+### Calculate Activity Completion Rate
+
+```sql
+SELECT 
+  u.full_name,
+  COUNT(pa.id) as total_activities,
+  SUM(CASE WHEN ap.completed THEN 1 ELSE 0 END) as completed,
+  ROUND(
+    SUM(CASE WHEN ap.completed THEN 1 ELSE 0 END)::NUMERIC / 
+    NULLIF(COUNT(pa.id), 0) * 100, 
+    2
+  ) as completion_percentage
+FROM users u
+JOIN complementary_plans cp ON u.id = cp.coder_id
+JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder' AND cp.is_active = true
+GROUP BY u.id, u.full_name
+ORDER BY completion_percentage DESC;
+```
+
+---
+
+## Performance Optimization
+
+### Indexes
+
+Kairo includes comprehensive indexing for optimal query performance:
+
+**Users Table:**
+- `idx_users_email` - Fast email lookups for authentication
+- `idx_users_role` - Filter by coder/TL
+- `idx_users_clan_id` - Clan filtering
+
+**Plans & Activities:**
+- `idx_plans_coder` - Get coder's plans
+- `idx_plans_active` - Active plan queries
+- `idx_plans_priority` - Priority-based sorting
+- `idx_activities_plan` - Activities by plan
+- `idx_progress_completed` - Completion statistics
+
+**Notifications:**
+- `idx_feedback_coder_unread` - Composite index for unread notifications
+- `idx_feedback_is_read` - Read status queries
+
+### Query Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use Indexes" icon="bolt">
+    Filter on indexed columns:
+    - `email`, `role`, `clan_id`
+    - `is_active`, `priority_level`
+    - `is_read`, `completed`
+  </Card>
+  
+  <Card title="Limit Results" icon="filter">
+    Always use `LIMIT` for large datasets:
+    ```sql
+    SELECT * FROM ai_generation_log
+    ORDER BY generated_at DESC
+    LIMIT 100;
+    ```
+  </Card>
+  
+  <Card title="Use Views" icon="eye">
+    Leverage pre-computed views:
+    - `v_coder_dashboard`
+    - `v_coder_risk_analysis`
+  </Card>
+  
+  <Card title="Batch Updates" icon="layer-group">
+    Use transactions for multiple updates:
+    ```sql
+    BEGIN;
+    UPDATE activity_progress SET completed = true WHERE id IN (...);
+    UPDATE complementary_plans SET is_active = false WHERE id = ...;
+    COMMIT;
+    ```
+  </Card>
+</CardGroup>
+
+---
+
+## Troubleshooting
+
+### Connection Issues
+
+**Problem:** Can't connect to Supabase
+
+**Solution:**
+- Verify `SUPABASE_URL` format: `https://[project-ref].supabase.co`
+- Check database credentials in Supabase Dashboard
+- Ensure network allows outbound port 5432
+- For Node.js: Use pooler endpoint with SSL enabled
+
+**Reference:** `backend-node/src/config/database.js:99-157`
+
+### RLS Permission Denied
+
+**Problem:** `permission denied for table users`
+
+**Solution:**
+- Verify RLS policies are created: `database/rls_policies.sql`
+- Check user authentication token includes correct role
+- Ensure `auth.uid()` matches the authenticated user
+- For admin operations, use `SUPABASE_SERVICE_KEY`
+
+### Missing Tables
+
+**Problem:** `relation "complementary_plans" does not exist`
+
+**Solution:**
+- Run `database/schema.sql` in Supabase SQL Editor
+- Run migrations in order from `database/migrations/`
+- Check for SQL errors in execution log
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Setup Guide" icon="rocket" href="/deployment/setup">
+    Complete deployment setup instructions
+  </Card>
+  
+  <Card title="Configuration" icon="sliders" href="/deployment/configuration">
+    Environment variable reference
+  </Card>
+</CardGroup>

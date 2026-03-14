@@ -1,0 +1,574 @@
+---
+title: "TL Analytics Reports"
+description: "Generate AI-powered analytics reports for Team Leaders to track coder performance and risks"
+---
+
+## Overview
+
+The Reports API generates AI-powered analytics reports for Team Leaders to monitor clan performance, identify at-risk coders, and get concrete recommendations. Reports analyze aggregated data across multiple coders and identify trends, risks, and action items.
+
+## Generate Report
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.riwi.io/generate-report \
+  -H "Content-Type: application/json" \
+  -d '{
+    "clan": "Alpha",
+    "tl_id": 15,
+    "total_coders": 24,
+    "average_score": 76.5,
+    "high_risk_count": 3,
+    "top_struggling_topics": ["SQL JOINs", "Normalization", "Subqueries"],
+    "soft_skills_summary": {
+      "autonomy": 3.2,
+      "time_management": 2.8,
+      "problem_solving": 3.5
+    }
+  }'
+```
+
+```python Python
+import requests
+
+response = requests.post(
+    "https://api.kairo.riwi.io/generate-report",
+    json={
+        "clan": "Alpha",
+        "tl_id": 15,
+        "total_coders": 24,
+        "average_score": 76.5,
+        "high_risk_count": 3,
+        "top_struggling_topics": ["SQL JOINs", "Normalization", "Subqueries"],
+        "soft_skills_summary": {
+            "autonomy": 3.2,
+            "time_management": 2.8,
+            "problem_solving": 3.5
+        }
+    }
+)
+
+report = response.json()["report"]
+print(f"Risk Level: {report['risk_level']}")
+print(f"Actions: {report['action_items']}")
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 - Success
+{
+  "success": true,
+  "report": {
+    "report_title": "Clan Alpha — Performance Report",
+    "generated_date": "March 14, 2026",
+    "risk_level": "medium",
+    "summary": "El clan Alpha muestra un rendimiento sólido con un promedio de 76.5/100. Sin embargo, se detectaron 3 coders en alto riesgo que requieren intervención inmediata. La gestión del tiempo es el área más débil del grupo.",
+    "risks": "Los principales riesgos incluyen: (1) Tres coders con bajo rendimiento sostenido en SQL JOINs y Normalization, (2) Gestión del tiempo debajo del promedio esperado (2.8/5), lo que puede afectar entregas futuras, (3) Temas de Subqueries emergiendo como nueva área problemática.",
+    "recommendations": "Se recomienda: (1) Sesiones de refuerzo grupales en SQL JOINs con ejemplos prácticos, (2) Reuniones 1-on-1 con los 3 coders en riesgo para identificar barreras específicas, (3) Implementar técnicas de time-boxing y Pomodoro para mejorar gestión del tiempo, (4) Crear ejercicios adicionales de práctica en Normalization.",
+    "action_items": [
+      "Agendar sesión grupal de refuerzo en SQL JOINs esta semana",
+      "Reunión 1-on-1 con coders en alto riesgo antes del viernes",
+      "Compartir recursos de time management con todo el clan",
+      "Crear banco de ejercicios de práctica en Normalization",
+      "Revisar progreso de coders en riesgo en el próximo reporte semanal"
+    ]
+  }
+}
+```
+
+```json 500 - Invalid JSON
+{
+  "detail": "AI returned invalid JSON"
+}
+```
+
+```json 500 - Generation Error
+{
+  "detail": "Report generation failed: Connection timeout"
+}
+```
+</ResponseExample>
+
+### Request Body
+
+<ParamField body="clan" type="string" required>
+  Name of the clan (e.g., "Alpha", "Beta", "Gamma").
+</ParamField>
+
+<ParamField body="tl_id" type="integer" required>
+  User ID of the Team Leader responsible for this clan.
+</ParamField>
+
+<ParamField body="total_coders" type="integer" required>
+  Total number of coders in the clan.
+</ParamField>
+
+<ParamField body="average_score" type="float" required>
+  Average Moodle score across all coders in the clan (0-100).
+</ParamField>
+
+<ParamField body="high_risk_count" type="integer" required>
+  Number of coders classified as high or critical risk based on performance and engagement metrics.
+</ParamField>
+
+<ParamField body="top_struggling_topics" type="array" default="[]">
+  List of topics where coders are struggling most frequently.
+  
+  <Expandable title="Example">
+    ```json
+    ["SQL JOINs", "Normalization", "Subqueries", "Python OOP"]
+    ```
+  </Expandable>
+</ParamField>
+
+<ParamField body="soft_skills_summary" type="object" default="{}">
+  Average soft skill scores across the clan (1-5 scale).
+  
+  <Expandable title="Structure">
+    ```json
+    {
+      "autonomy": 3.2,
+      "time_management": 2.8,
+      "problem_solving": 3.5,
+      "communication": 3.1,
+      "teamwork": 3.7
+    }
+    ```
+  </Expandable>
+</ParamField>
+
+### Response Fields
+
+<ResponseField name="success" type="boolean">
+  Whether report generation succeeded.
+</ResponseField>
+
+<ResponseField name="report" type="object">
+  The generated analytics report.
+  
+  <Expandable title="Report Object">
+    <ResponseField name="report.report_title" type="string">
+      Report title including clan name.
+    </ResponseField>
+    
+    <ResponseField name="report.generated_date" type="string">
+      Human-readable generation date (e.g., "March 14, 2026").
+    </ResponseField>
+    
+    <ResponseField name="report.risk_level" type="string">
+      Overall risk assessment for the clan:
+      - `low` - Clan performing well, minimal concerns
+      - `medium` - Some areas need attention
+      - `high` - Significant issues requiring intervention
+      - `critical` - Urgent action needed
+    </ResponseField>
+    
+    <ResponseField name="report.summary" type="string">
+      Paragraph summarizing current clan state, highlighting strengths and concerns.
+    </ResponseField>
+    
+    <ResponseField name="report.risks" type="string">
+      Detailed paragraph describing main risks and concerns identified in the data.
+    </ResponseField>
+    
+    <ResponseField name="report.recommendations" type="string">
+      Paragraph with concrete recommendations for the Team Leader.
+    </ResponseField>
+    
+    <ResponseField name="report.action_items" type="array">
+      List of 3-5 specific, actionable items the TL should implement.
+      
+      <Expandable title="Example">
+        ```json
+        [
+          "Agendar sesión grupal de refuerzo en SQL JOINs esta semana",
+          "Reunión 1-on-1 con coders en alto riesgo antes del viernes",
+          "Compartir recursos de time management con todo el clan"
+        ]
+        ```
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Generate PDF Report
+
+<RequestExample>
+```bash cURL
+curl -X GET https://api.kairo.riwi.io/generate-pdf/Alpha \
+  --output clan_alpha_report.pdf
+```
+
+```python Python
+import requests
+
+response = requests.get(
+    "https://api.kairo.riwi.io/generate-pdf/Alpha"
+)
+
+with open("clan_alpha_report.pdf", "wb") as f:
+    f.write(response.content)
+
+print("PDF saved!")
+```
+
+```javascript JavaScript
+fetch('https://api.kairo.riwi.io/generate-pdf/Alpha')
+  .then(res => res.blob())
+  .then(blob => {
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'clan_alpha_report.pdf';
+    a.click();
+  });
+```
+</RequestExample>
+
+<ResponseExample>
+```text 200 - Success
+[PDF Binary Data]
+
+Content-Type: application/pdf
+Content-Disposition: attachment; filename=clan_alpha_report.pdf
+```
+
+```json 404 - No Coders
+{
+  "detail": "No coders found in clan 'Zeta'"
+}
+```
+
+```json 500 - Generation Error
+{
+  "detail": "PDF generation failed: Database connection error"
+}
+```
+</ResponseExample>
+
+### Path Parameters
+
+<ParamField path="clan" type="string" required>
+  Name of the clan to generate PDF for.
+</ParamField>
+
+### Response
+
+Returns a **PDF file** as binary stream with:
+- Content-Type: `application/pdf`
+- Content-Disposition: `attachment; filename=clan_{clan}_report.pdf`
+
+### PDF Contents
+
+1. **Header**
+   - Clan name
+   - Generation date
+   - Kairo AI branding
+
+2. **Overview Section**
+   - Total coders
+   - Average score
+   - Diagnostics completed count
+
+3. **Coder Profiles** (for each coder)
+   - Full name
+   - Email
+   - Average score and current week
+   - Soft skills breakdown
+   - Learning style
+   - Diagnostic completion status
+
+## Report Generation Flow
+
+### AI Report Generation
+
+1. **Build prompt** with clan data and metrics
+2. **Call Groq API** with `llama-3.3-70b-versatile`:
+   - Temperature: 0.6
+   - Max tokens: 1000
+   - Response format: JSON object
+3. **Parse JSON** response (handle markdown fences)
+4. **Save to database** - Insert into `ai_reports` table
+5. **Log generation** - Record in `ai_generation_log`
+6. **Return report** object
+
+### PDF Generation
+
+1. **Query coders** - Fetch all coders in clan from `users` table
+2. **Fetch soft skills** - Get diagnostics for all coders
+3. **Fetch progress** - Get Moodle progress for all coders
+4. **Build PDF** using fpdf2:
+   - Add header with clan name
+   - Add overview statistics
+   - Add individual coder profiles
+5. **Stream response** as PDF download
+
+## AI Model Configuration
+
+<CodeGroup>
+```python System Prompt
+groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+prompt = f"""
+You are an educational data analyst for Riwi coding bootcamp.
+Write a professional report for the Team Leader of clan '{clan}'.
+
+DATA:
+- Total coders: {total_coders}
+- Average score: {average_score:.1f}/100
+- High/critical risk coders: {high_risk_count}
+- Top struggling topics: {', '.join(top_struggling_topics)}
+- Soft skills averages: {json.dumps(soft_skills_summary)}
+
+Write 3 sections:
+1. Current state summary
+2. Main risks and concerns
+3. Concrete recommendations (3-5 action items)
+
+Return ONLY valid JSON with no markdown, no backticks:
+{{
+    "report_title": "Clan {clan} — Performance Report",
+    "generated_date": "{datetime.now().strftime('%B %d, %Y')}",
+    "risk_level": "low|medium|high|critical",
+    "summary": "paragraph about current state",
+    "risks": "paragraph about risks",
+    "recommendations": "paragraph about what the TL should do",
+    "action_items": ["item 1", "item 2", "item 3"]
+}}
+"""
+
+completion = groq_client.chat.completions.create(
+    model="llama-3.3-70b-versatile",
+    messages=[
+        {
+            "role": "system",
+            "content": "You are an educational analyst. Respond only with valid JSON, no markdown."
+        },
+        {"role": "user", "content": prompt}
+    ],
+    max_tokens=1000,
+    temperature=0.6
+)
+```
+
+```python JSON Parsing
+raw = completion.choices[0].message.content.strip()
+
+# Remove markdown fences if present
+if raw.startswith("```"):
+    raw = raw.split("```")[1]
+    if raw.startswith("json"):
+        raw = raw[4:]
+
+report = json.loads(raw)
+```
+</CodeGroup>
+
+## PDF Generation with fpdf2
+
+<CodeGroup>
+```python PDF Setup
+from fpdf import FPDF
+
+pdf = FPDF()
+pdf.set_auto_page_break(auto=True, margin=15)
+pdf.add_page()
+```
+
+```python Header Section
+pdf.set_font("Helvetica", "B", 20)
+pdf.set_fill_color(109, 40, 217)  # Riwi purple
+pdf.set_text_color(255, 255, 255)
+pdf.cell(0, 14, f"  Clan {clan.upper()} — Performance Report", fill=True, ln=True)
+
+pdf.set_text_color(100, 100, 100)
+pdf.set_font("Helvetica", "", 10)
+pdf.cell(0, 8, f"  Generated by Kairo AI · {datetime.now().strftime('%B %d, %Y')}", ln=True)
+```
+
+```python Coder Profiles
+for coder in coders:
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(109, 40, 217)
+    pdf.cell(0, 8, coder["full_name"], ln=True)
+    
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(60, 60, 60)
+    pdf.cell(0, 6, f"Email: {coder['email']}", ln=True)
+    
+    if soft_skills:
+        pdf.cell(0, 6,
+            f"Soft skills — Autonomy: {ss['autonomy']}  "
+            f"Time Mgmt: {ss['time_management']}  "
+            f"Problem Solving: {ss['problem_solving']}",
+            ln=True
+        )
+```
+</CodeGroup>
+
+## Database Operations
+
+<CodeGroup>
+```python Save Report
+supabase.table("ai_reports").insert({
+    "target_type":     "clan",
+    "target_id":       tl_id,
+    "summary_text":    report.get("summary", ""),
+    "risk_level":      report.get("risk_level", "medium"),
+    "recommendations": report.get("recommendations", ""),
+    "clan_id":         clan,
+    "viewed_by_tl":    False
+}).execute()
+```
+
+```python Log Generation
+supabase.table("ai_generation_log").insert({
+    "agent_type":     "report_generator",
+    "input_payload":  {"clan": clan, "total_coders": total_coders},
+    "output_payload": report,
+    "model_name":     "llama-3.3-70b-versatile",
+    "success":        True
+}).execute()
+```
+
+```python Fetch Clan Data
+# Coders
+coders_result = supabase.table("users") \
+    .select("id, full_name, email, first_login") \
+    .eq("clan", clan) \
+    .eq("role", "coder") \
+    .execute()
+
+# Soft skills
+skills_result = supabase.table("soft_skills_assessment") \
+    .select("coder_id, autonomy, time_management, problem_solving, communication, teamwork, learning_style") \
+    .in_("coder_id", coder_ids) \
+    .execute()
+
+# Progress
+progress_result = supabase.table("moodle_progress") \
+    .select("coder_id, average_score, current_week") \
+    .in_("coder_id", coder_ids) \
+    .execute()
+```
+</CodeGroup>
+
+## Risk Level Determination
+
+The AI determines risk level based on multiple factors:
+
+| Risk Level | Criteria |
+|------------|----------|
+| **Low** | Average score ≥ 85, ≤1 high-risk coder, no major struggling topics |
+| **Medium** | Average score 70-84, 2-4 high-risk coders, some struggling topics |
+| **High** | Average score 50-69, 5+ high-risk coders, multiple struggling topics |
+| **Critical** | Average score < 50, majority in high risk, systemic issues |
+
+## Report Usage Workflow
+
+<Steps>
+  <Step title="Node.js Aggregates Data">
+    Node backend queries Supabase to aggregate clan metrics:
+    - Calculate average scores
+    - Identify high-risk coders
+    - Extract top struggling topics
+    - Average soft skills
+  </Step>
+  
+  <Step title="Call Python API">
+    Node sends aggregated data to `/generate-report`.
+  </Step>
+  
+  <Step title="AI Analysis">
+    Python service calls Groq to analyze data and generate insights.
+  </Step>
+  
+  <Step title="Save Report">
+    Report saved to `ai_reports` table with `viewed_by_tl: false`.
+  </Step>
+  
+  <Step title="TL Views Report">
+    Team Leader accesses report through dashboard. Node updates `viewed_by_tl: true`.
+  </Step>
+  
+  <Step title="Download PDF (Optional)">
+    TL can download detailed PDF with all coder profiles.
+  </Step>
+</Steps>
+
+## Report Types
+
+Currently implemented:
+- **Clan Reports** - Performance analysis for a Team Leader's clan
+
+Planned:
+- **Coder Reports** - Individual coder deep-dive
+- **Cohort Reports** - Cross-clan analysis for program directors
+
+## AI Agent Types
+
+Reports are logged with `agent_type` for analytics:
+
+| Agent Type | Purpose |
+|------------|----------|
+| `learning_plan` | Roadmap generation |
+| `report_generator` | Analytics reports |
+| `risk_detector` | High-risk coder identification |
+| `exercise_generator` | Exercise creation |
+
+## PDF Styling
+
+<CardGroup cols={2}>
+  <Card title="Colors" icon="palette">
+    - Header: Riwi Purple (#6D28D9)
+    - Text: Dark Gray (#3C3C3C)
+    - Accents: Medium Gray (#646464)
+  </Card>
+  
+  <Card title="Fonts" icon="font">
+    - Headers: Helvetica Bold
+    - Body: Helvetica Regular
+    - Sizes: 20pt (title), 12pt (section), 10-11pt (body)
+  </Card>
+</CardGroup>
+
+## Error Handling
+
+<CodeGroup>
+```python JSON Parse Error
+try:
+    report = json.loads(raw)
+except json.JSONDecodeError as e:
+    logger.error(f"JSON parse error: {e}")
+    raise HTTPException(
+        status_code=500,
+        detail="AI returned invalid JSON"
+    )
+```
+
+```python Generation Error
+except Exception as e:
+    logger.error(f"Report generation failed: {e}")
+    raise HTTPException(
+        status_code=500,
+        detail=str(e)
+    )
+```
+
+```python No Coders Found
+if not coders:
+    raise HTTPException(
+        status_code=404,
+        detail=f"No coders found in clan '{clan}'"
+    )
+```
+</CodeGroup>
+
+## Notes
+
+- Reports are **saved to database** for historical tracking
+- `viewed_by_tl` flag tracks if TL has seen the report
+- PDF generation is **synchronous** and may take 2-5 seconds for large clans
+- PDFs include **all coders** in the clan, even those without diagnostics
+- Reports use **Colombian Spanish** for all text content
+- Action items are **concrete and time-bound** where possible

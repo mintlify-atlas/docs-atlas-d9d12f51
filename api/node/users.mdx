@@ -1,0 +1,370 @@
+---
+title: 'Users API'
+description: 'User profile management and role-based endpoints'
+---
+
+## Overview
+
+The Users API provides endpoints for managing user profiles and accessing user-specific information. The Kairo platform supports two primary user roles:
+
+- **coder**: Students learning through the platform
+- **tl**: Team Leaders who mentor and support coders
+
+## User Roles
+
+### Coder Role
+
+Coders are students who:
+- Complete soft skills assessments during onboarding
+- Follow personalized learning plans
+- Complete activities and exercises
+- Track their progress through modules
+- Receive feedback from Team Leaders
+
+### Team Leader (TL) Role
+
+Team Leaders are mentors who:
+- Monitor coder progress and performance
+- Create and assign activities
+- Provide feedback to coders
+- View diagnostic assessments for their clan
+- Manage clan-specific resources
+
+## Profile Endpoints
+
+### Get Current User Profile
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/auth/me \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves the authenticated user's complete profile information.
+
+**GET** `/api/auth/me`
+
+<ResponseExample>
+```json Response
+{
+  "authenticated": true,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "fullName": "John Doe",
+    "role": "coder",
+    "clanId": 1,
+    "firstLogin": false
+  }
+}
+```
+</ResponseExample>
+
+<ResponseField name="authenticated" type="boolean">
+  Whether the user is authenticated
+</ResponseField>
+
+<ResponseField name="user" type="object">
+  User profile information
+  <Expandable title="properties">
+    <ResponseField name="id" type="number">
+      Unique user identifier
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email address
+    </ResponseField>
+    <ResponseField name="fullName" type="string">
+      User's full name
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      User role: `coder` or `tl`
+    </ResponseField>
+    <ResponseField name="clanId" type="number">
+      ID of the clan the user belongs to
+    </ResponseField>
+    <ResponseField name="firstLogin" type="boolean">
+      Whether this is the user's first login (triggers onboarding flow)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Update User Profile
+
+<RequestExample>
+```bash cURL
+curl -X PATCH https://api.kairo.com/api/auth/profile \
+  -H "Content-Type: application/json" \
+  -H "Cookie: connect.sid=s%3A..." \
+  -d '{
+    "fullName": "Jane Doe",
+    "clanId": 2
+  }'
+```
+</RequestExample>
+
+Updates the authenticated user's profile. Users can update their name and clan assignment.
+
+**PATCH** `/api/auth/profile`
+
+<ParamField body="fullName" type="string">
+  Updated full name
+</ParamField>
+
+<ParamField body="clanId" type="number">
+  Updated clan ID
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "success": true,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "full_name": "Jane Doe",
+    "clan": 2,
+    "role": "coder",
+    "first_login": false,
+    "otp_verified": true
+  }
+}
+```
+</ResponseExample>
+
+## Coder Dashboard
+
+### Get Coder Dashboard
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/coder/dashboard \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves comprehensive dashboard data for a coder, including profile, soft skills, progress, active plan, notifications, and performance metrics. This is a single aggregated endpoint that returns all data needed for the coder dashboard view.
+
+**GET** `/api/coder/dashboard`
+
+<Note>
+This endpoint requires authentication and the `coder` role. Coders must also have completed onboarding.
+</Note>
+
+<ResponseExample>
+```json Response
+{
+  "user": {
+    "fullName": "John Doe",
+    "email": "user@example.com",
+    "clanId": 1,
+    "role": "coder",
+    "firstLogin": false,
+    "moduleId": 4,
+    "moduleName": "Base de Datos",
+    "moduleTotalWeeks": 12,
+    "isModuleCritical": true,
+    "learningStyleCache": "visual"
+  },
+  "softSkills": {
+    "autonomy": 4,
+    "timeManagement": 3,
+    "problemSolving": 5,
+    "communication": 4,
+    "teamwork": 4,
+    "learningStyle": "visual",
+    "assessedAt": "2024-03-14T10:30:00Z",
+    "average": 4.0
+  },
+  "progress": {
+    "currentWeek": 5,
+    "averageScore": 85.5,
+    "strugglingTopics": ["Normalization", "Joins"],
+    "weeksCompleted": [1, 2, 3, 4],
+    "weeksCompletedCount": 4,
+    "updatedAt": "2024-03-14T15:00:00Z"
+  },
+  "activePlan": {
+    "id": 123,
+    "targetedSoftSkill": "time_management",
+    "planType": "interpretive",
+    "generatedAt": "2024-03-10T08:00:00Z"
+  },
+  "notifications": {
+    "unread": 3,
+    "items": [
+      {
+        "id": 1,
+        "text": "Great progress on your last assignment!",
+        "type": "feedback",
+        "tlName": "Maria Garcia",
+        "createdAt": "2024-03-14T12:00:00Z",
+        "isRead": false
+      }
+    ]
+  },
+  "riskFlags": [
+    {
+      "level": "medium",
+      "reason": "Below average score in last 2 weeks",
+      "detectedAt": "2024-03-13T10:00:00Z"
+    }
+  ],
+  "performanceTests": [
+    {
+      "score": 88,
+      "status": "passed",
+      "moduleName": "Base de Datos",
+      "takenAt": "2024-03-12T14:30:00Z"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+<ResponseField name="user" type="object">
+  User profile and current module information
+  <Expandable title="properties">
+    <ResponseField name="fullName" type="string">
+      User's full name
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email
+    </ResponseField>
+    <ResponseField name="clanId" type="number">
+      Clan identifier
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Always `coder` for this endpoint
+    </ResponseField>
+    <ResponseField name="moduleId" type="number">
+      Current module ID
+    </ResponseField>
+    <ResponseField name="moduleName" type="string">
+      Name of current module
+    </ResponseField>
+    <ResponseField name="moduleTotalWeeks" type="number">
+      Total weeks in current module
+    </ResponseField>
+    <ResponseField name="isModuleCritical" type="boolean">
+      Whether the current module is marked as critical
+    </ResponseField>
+    <ResponseField name="learningStyleCache" type="string">
+      Cached learning style from assessment: `visual`, `auditory`, `reading`, `kinesthetic`, or `mixed`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="softSkills" type="object">
+  Soft skills assessment results (null if not assessed)
+  <Expandable title="properties">
+    <ResponseField name="autonomy" type="number">
+      Autonomy score (1-5)
+    </ResponseField>
+    <ResponseField name="timeManagement" type="number">
+      Time management score (1-5)
+    </ResponseField>
+    <ResponseField name="problemSolving" type="number">
+      Problem solving score (1-5)
+    </ResponseField>
+    <ResponseField name="communication" type="number">
+      Communication score (1-5)
+    </ResponseField>
+    <ResponseField name="teamwork" type="number">
+      Teamwork score (1-5)
+    </ResponseField>
+    <ResponseField name="learningStyle" type="string">
+      Dominant learning style
+    </ResponseField>
+    <ResponseField name="assessedAt" type="string">
+      ISO 8601 timestamp of assessment
+    </ResponseField>
+    <ResponseField name="average" type="number">
+      Average of all soft skill scores
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="progress" type="object">
+  Moodle progress tracking
+  <Expandable title="properties">
+    <ResponseField name="currentWeek" type="number">
+      Current week number (defaults to 1 for new coders)
+    </ResponseField>
+    <ResponseField name="averageScore" type="number">
+      Average score across completed activities (null if no data)
+    </ResponseField>
+    <ResponseField name="strugglingTopics" type="array">
+      Array of topic names where the coder is struggling
+    </ResponseField>
+    <ResponseField name="weeksCompleted" type="array">
+      Array of completed week numbers
+    </ResponseField>
+    <ResponseField name="weeksCompletedCount" type="number">
+      Count of completed weeks
+    </ResponseField>
+    <ResponseField name="updatedAt" type="string">
+      Last update timestamp
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="activePlan" type="object">
+  Currently active complementary learning plan (null if none)
+  <Expandable title="properties">
+    <ResponseField name="id" type="number">
+      Plan identifier
+    </ResponseField>
+    <ResponseField name="targetedSoftSkill" type="string">
+      The soft skill this plan targets
+    </ResponseField>
+    <ResponseField name="planType" type="string">
+      Type of plan: `interpretive`, `compensatory`, or `remedial`
+    </ResponseField>
+    <ResponseField name="generatedAt" type="string">
+      ISO 8601 timestamp when plan was generated
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="notifications" type="object">
+  Recent feedback and notifications
+  <Expandable title="properties">
+    <ResponseField name="unread" type="number">
+      Count of unread notifications
+    </ResponseField>
+    <ResponseField name="items" type="array">
+      Array of the 5 most recent feedback items
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="riskFlags" type="array">
+  Active risk indicators (up to 3 most recent unresolved flags)
+</ResponseField>
+
+<ResponseField name="performanceTests" type="array">
+  Recent performance test history (up to 3 most recent)
+</ResponseField>
+
+## Role-Based Access
+
+<Warning>
+All user endpoints require authentication via session cookie. Role-specific endpoints enforce role permissions:
+
+- `/api/coder/*` endpoints require `role: "coder"`
+- `/api/tl/*` endpoints require `role: "tl"`
+
+Attempting to access endpoints without the proper role returns a 403 Forbidden error.
+</Warning>
+
+## Onboarding Status
+
+Coders with `firstLogin === true` are redirected through the onboarding flow, which includes:
+
+1. Soft skills diagnostic assessment (20 questions)
+2. Learning style identification
+3. Clan selection (if not assigned)
+4. Initial plan generation
+
+After completing onboarding, coders must call `PATCH /api/auth/complete-onboarding` to mark it as complete.

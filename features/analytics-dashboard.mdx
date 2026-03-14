@@ -1,0 +1,434 @@
+---
+title: Analytics Dashboard
+description: Team Leader dashboard for monitoring student progress, risk detection, and clan performance metrics
+icon: 'chart-mixed'
+---
+
+The Team Leader (TL) Analytics Dashboard provides comprehensive visibility into student progress across entire clans. TLs can identify at-risk students, track performance trends, and provide targeted interventions.
+
+## Dashboard Overview
+
+When a Team Leader logs in, they receive a complete snapshot of their clan's status:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:248-280
+export async function getDashboardData(req, res) {
+  const tlId = req.session.userId;
+  
+  // 1. Get TL info and their clan
+  const tlResult = await query(
+    'SELECT full_name, clan AS clan_id FROM users WHERE id = $1',
+    [tlId]
+  );
+  const tl = tlResult.rows[0];
+  
+  // 2. Get all coders in the same clan with progress and skills
+  const codersResult = await query(`
+    SELECT 
+      u.id, u.full_name, u.email, u.first_login, u.clan AS clan_id,
+      mp.average_score, mp.current_week,
+      ss.autonomy, ss.time_management, ss.problem_solving, 
+      ss.communication, ss.teamwork, ss.learning_style,
+      rf.risk_level
+    FROM users u
+    LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+    LEFT JOIN soft_skills_assessment ss ON u.id = ss.coder_id
+    LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = false
+    WHERE u.role = 'coder' AND u.clan = $1
+    ORDER BY u.full_name ASC
+  `, [tl.clan_id]);
+}
+```
+
+## Key Dashboard Sections
+
+<CardGroup cols={2}>
+  <Card title="Clan Overview" icon="users">
+    Total students, onboarding completion, high-risk count, and clan average performance.
+  </Card>
+  <Card title="Student List" icon="list">
+    All students with current week, average score, and risk level indicators.
+  </Card>
+  <Card title="Soft Skills Overview" icon="brain">
+    Clan-wide averages across all 5 soft skills dimensions.
+  </Card>
+  <Card title="Risk Alerts" icon="triangle-exclamation">
+    Active risk flags sorted by severity (critical → high → medium → low).
+  </Card>
+</CardGroup>
+
+## Viewing Student Progress Across Clans
+
+The platform organizes students into three clans:
+
+- **Turing**: Computer science pioneers
+- **Tesla**: Innovation and engineering excellence  
+- **McCarthy**: AI and computational thinking
+
+### Filtering by Clan
+
+Team Leaders can filter their view by clan to focus on their assigned students:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:26-54
+export async function getAllCodersByClan(req, res) {
+  const { clan_id } = req.params;
+  const result = await query(`
+    SELECT
+      u.id,
+      u.full_name,
+      u.email,
+      mp.average_score,
+      mp.current_week,
+      rf.risk_level,
+      rf.reason AS risk_reason
+    FROM users u
+    LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+    LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = false
+    WHERE u.role = 'coder' AND u.clan = $1
+    ORDER BY
+      CASE rf.risk_level
+        WHEN 'critical' THEN 1
+        WHEN 'high'     THEN 2
+        WHEN 'medium'   THEN 3
+        ELSE 4
+      END,
+      u.full_name ASC
+  `, [clan_id]);
+  
+  res.json({ clan: clan_id, total: result.rows.length, coders: result.rows });
+}
+```
+
+<Info>
+Students are **automatically sorted by risk level** first, ensuring high-risk students always appear at the top of the list for immediate attention.
+</Info>
+
+### Clan Performance Metrics
+
+The dashboard calculates aggregate metrics for each clan:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:71-106
+export async function getClanMetrics(req, res) {
+  const { clan_id } = req.params;
+  const result = await query(`
+    SELECT
+      AVG(mp.average_score) AS clan_average,
+      COUNT(CASE WHEN rf.risk_level IN ('high','critical')
+                 THEN 1 END) AS high_risk_count,
+      COUNT(u.id) AS total_coders
+    FROM users u
+    LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+    LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = false
+    WHERE u.clan = $1 AND u.role = 'coder'
+  `, [clan_id]);
+  
+  const clanAverage = parseFloat(result.rows[0].clan_average || 0);
+  const highRiskCount = parseInt(result.rows[0].high_risk_count || 0);
+  const totalCoders = parseInt(result.rows[0].total_coders || 0);
+  
+  res.json({
+    clanId: clan_id,
+    metrics: {
+      averagePerformance: clanAverage.toFixed(2),
+      highRiskCoders: highRiskCount,
+      totalStudents: totalCoders,
+      riskPercentage: calculatePercentage(highRiskCount, totalCoders)
+    }
+  });
+}
+```
+
+Metrics include:
+
+- **Average Performance**: Mean score across all active students
+- **High-Risk Count**: Students flagged as high or critical risk
+- **Total Students**: Active students in the clan
+- **Risk Percentage**: Proportion of students needing intervention
+
+## Risk Level Indicators
+
+The platform uses a four-tier risk classification system:
+
+<CardGroup cols={2}>
+  <Card title="Critical" icon="skull-crossbones" color="#DC2626">
+    Immediate intervention required. Multiple risk factors combined (score < 50 AND autonomy ≤ 2).
+  </Card>
+  <Card title="High" icon="triangle-exclamation" color="#F59E0B">
+    Urgent attention needed. Either very low score (< 50) OR very low autonomy (≤ 2).
+  </Card>
+  <Card title="Medium" icon="exclamation" color="#FBBF24">
+    Monitor closely. Score 50-70 or autonomy = 3 with struggling topics.
+  </Card>
+  <Card title="Low" icon="circle-check" color="#10B981">
+    On track. Score ≥ 70 and adequate soft skills. Standard monitoring.
+  </Card>
+</CardGroup>
+
+### Risk Level Calculation
+
+Risk levels are calculated based on multiple factors:
+
+```sql
+-- From database/schema.sql:391-415 (View: v_coder_risk_analysis)
+CREATE VIEW v_coder_risk_analysis AS
+SELECT 
+  u.id,
+  u.full_name,
+  ssa.autonomy,
+  mp.average_score,
+  COALESCE(rf.risk_level, 'low'::risk_level_enum) AS current_risk_level,
+  CASE 
+    WHEN ssa.autonomy <= 2 AND mp.average_score < 70 THEN 'high'::risk_level_enum
+    WHEN ssa.autonomy <= 2 OR mp.average_score < 70 THEN 'medium'::risk_level_enum
+    ELSE 'low'::risk_level_enum
+  END AS calculated_risk_level
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN risk_flags rf ON u.id = rf.coder_id AND rf.resolved = false
+WHERE u.role = 'coder';
+```
+
+<Tip>
+The database includes both `current_risk_level` (from active flags) and `calculated_risk_level` (derived from latest data) to help TLs identify students whose status has changed but flags haven't been updated yet.
+</Tip>
+
+## Report Generation Capabilities
+
+Team Leaders can generate three types of reports:
+
+### Individual Student Reports
+
+Detailed view of a single student's journey:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:119-162
+export async function getCoderFullDetail(req, res) {
+  const { id } = req.params;
+  const result = await query(`
+    SELECT
+      u.id, u.full_name, u.email, u.clan AS clan_id, u.created_at,
+      mp.average_score, mp.current_week, mp.weeks_completed,
+      ss.autonomy, ss.time_management, ss.problem_solving,
+      ss.communication, ss.teamwork, ss.learning_style
+    FROM users u
+    LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+    LEFT JOIN soft_skills_assessment ss ON u.id = ss.coder_id
+    WHERE u.id = $1 AND u.role = 'coder'
+  `, [id]);
+  
+  const coder = result.rows[0];
+  coder.joined_date = formatDate(coder.created_at);
+  
+  res.json({ coder });
+}
+```
+
+Includes:
+- Full soft skills profile
+- Week-by-week Moodle progress history
+- Current module and week
+- Join date and time in bootcamp
+
+### Clan Reports
+
+Aggregate performance across all students in a clan (see Clan Performance Metrics above).
+
+### Risk Reports
+
+All active risk flags across the TL's clan:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:218-242
+export async function getRiskReports(req, res) {
+  const result = await query(`
+    SELECT rf.*, u.full_name, u.email
+    FROM risk_flags rf
+    JOIN users u ON rf.coder_id = u.id
+    WHERE rf.resolved = false
+    ORDER BY
+      CASE rf.risk_level
+        WHEN 'critical' THEN 1
+        WHEN 'high'     THEN 2
+        WHEN 'medium'   THEN 3
+        ELSE 4
+      END
+  `);
+  
+  res.json({ active_risks: result.rows });
+}
+```
+
+Each risk flag includes:
+- Risk level (critical/high/medium/low)
+- Reason for flagging
+- Auto-detection status
+- Detection timestamp
+- Student information
+
+## Soft Skills Analytics
+
+Team Leaders can see clan-wide soft skills averages:
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:302-329
+// Calculate clan average for each soft skill dimension
+const softSkillsAverage = {
+  autonomy: 0,
+  time_management: 0,
+  problem_solving: 0,
+  communication: 0,
+  teamwork: 0
+};
+
+// Filter students who have completed the assessment
+const codersWithSkills = coders.filter((c) => c.learning_style !== null);
+
+if (codersWithSkills.length > 0) {
+  codersWithSkills.forEach((c) => {
+    softSkillsAverage.autonomy += parseFloat(c.autonomy || 0);
+    softSkillsAverage.time_management += parseFloat(c.time_management || 0);
+    softSkillsAverage.problem_solving += parseFloat(c.problem_solving || 0);
+    softSkillsAverage.communication += parseFloat(c.communication || 0);
+    softSkillsAverage.teamwork += parseFloat(c.teamwork || 0);
+  });
+  
+  // Calculate and format averages
+  Object.keys(softSkillsAverage).forEach((key) => {
+    softSkillsAverage[key] = parseFloat(
+      (softSkillsAverage[key] / codersWithSkills.length).toFixed(1)
+    );
+  });
+}
+```
+
+This helps TLs identify:
+- Which soft skills are strong across the clan
+- Which dimensions need more support
+- Clan-wide learning style distribution
+
+<Note>
+Averages are calculated **only from students who have completed the soft skills assessment**, preventing incomplete data from skewing the metrics.
+</Note>
+
+## Student Detail View
+
+Clicking any student in the dashboard reveals their complete profile:
+
+- **Personal Info**: Name, email, clan, join date
+- **Academic Progress**: Current module, week, average score
+- **Soft Skills**: All 5 dimensions with scores and learning style
+- **Progress History**: Week-by-week completion data from `weeks_completed` JSON
+- **Active Plans**: Current learning plan status
+- **Risk Flags**: Active alerts and their reasons
+
+## Real-Time Notifications
+
+Team Leaders receive real-time notifications when:
+
+- A student reads their feedback
+- A new risk flag is triggered
+- A student completes their learning plan
+- Evidence is submitted for review
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:536-545
+// Notify TL when student reads feedback
+await notifyUser(
+  feedback.tl_id,
+  'Feedback Leído',
+  `${coderName} ha leído tu feedback: "${feedback.feedback_text.substring(0, 40)}..."`,
+  'feedback_read',
+  feedback.id
+);
+```
+
+## Providing Feedback
+
+Team Leaders can send three types of feedback:
+
+```sql
+-- From database/schema.sql:49
+CREATE TYPE feedback_type_enum AS ENUM ('weekly', 'activity', 'general');
+```
+
+### Feedback Types
+
+- **Weekly**: General progress review for the week
+- **Activity**: Specific feedback on a submitted activity
+- **General**: Ad-hoc messages and encouragement
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:171-211
+export async function submitFeedback(req, res) {
+  const { coderId, feedbackText, feedbackType } = req.body;
+  const tlId = req.session.userId;
+  
+  const result = await query(`
+    INSERT INTO tl_feedback (coder_id, tl_id, feedback_text, feedback_type, created_at)
+    VALUES ($1, $2, $3, $4, NOW())
+    RETURNING *
+  `, [coderId, tlId, sanitizeInput(feedbackText), sanitizeInput(feedbackType)]);
+  
+  // Get TL name for notification
+  const tlResult = await query('SELECT full_name FROM users WHERE id = $1', [tlId]);
+  const tlName = tlResult.rows[0]?.full_name || 'Tu TL';
+  
+  // Dispatch real-time notification to the student
+  await notifyUser(
+    coderId,
+    'Nuevo Feedback Requerido',
+    `${tlName} te ha dejado un feedback: "${feedbackText.substring(0, 50)}..."`,
+    'feedback',
+    result.rows[0].id
+  );
+}
+```
+
+<Info>
+Feedback is **immediately delivered** via real-time notification. Students see a red dot indicator on their notification bell until they read the message.
+</Info>
+
+## Database Views for Analytics
+
+The platform includes optimized SQL views for common dashboard queries:
+
+### Coder Dashboard View
+
+```sql
+-- From database/schema.sql:361-386
+CREATE VIEW v_coder_dashboard AS
+SELECT 
+  u.id, u.full_name, u.clan_id,
+  ssa.autonomy, ssa.learning_style,
+  m.name AS module_name,
+  mp.current_week, mp.average_score,
+  COUNT(DISTINCT pa.id) AS total_activities,
+  SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END) AS completed_activities,
+  ROUND((SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END)::NUMERIC / 
+         NULLIF(COUNT(DISTINCT pa.id), 0)) * 100, 2) AS completion_percentage
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN modules m ON mp.module_id = m.id
+LEFT JOIN complementary_plans cp ON u.id = cp.coder_id AND cp.is_active = TRUE
+LEFT JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder'
+GROUP BY u.id, ssa.autonomy, ssa.learning_style, m.name, mp.current_week, mp.average_score;
+```
+
+This view powers the student list with pre-calculated completion percentages.
+
+## Related Features
+
+<CardGroup cols={2}>
+  <Card title="Risk Detection" href="/features/risk-detection" icon="triangle-exclamation">
+    How automated risk alerts are triggered and managed
+  </Card>
+  <Card title="Progress Tracking" href="/features/progress-tracking" icon="chart-line">
+    Student-side view of activity completion and evidence submission
+  </Card>
+</CardGroup>

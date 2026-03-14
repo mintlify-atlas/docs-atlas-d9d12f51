@@ -1,0 +1,354 @@
+---
+title: 'Diagnostics API'
+description: 'Soft skills assessment and learning style identification endpoints'
+---
+
+## Overview
+
+The Diagnostics API manages the soft skills assessment system. During onboarding, coders complete a 20-question diagnostic that evaluates their:
+
+- **Autonomy**: Self-direction and independent learning ability
+- **Time Management**: Planning and organizational skills
+- **Problem Solving**: Analytical and critical thinking
+- **Communication**: Expression and collaboration skills
+- **Teamwork**: Group work and cooperation
+- **Learning Style**: VARK + ILS + Kolb preferences (visual, auditory, reading, kinesthetic, mixed)
+
+The assessment uses a combination of VARK, Felder-Silverman ILS, and Kolb learning style models to derive comprehensive soft skill profiles.
+
+## Assessment Endpoints
+
+### Submit Soft Skills Assessment
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/diagnostic \
+  -H "Content-Type: application/json" \
+  -H "Cookie: connect.sid=s%3A..." \
+  -d '{
+    "answers": [
+      {
+        "questionId": 1,
+        "optionId": "a",
+        "score": "V"
+      },
+      {
+        "questionId": 2,
+        "optionId": "b",
+        "score": "ACT"
+      },
+      {
+        "questionId": 3,
+        "optionId": "c",
+        "score": "CE"
+      }
+    ]
+  }'
+```
+</RequestExample>
+
+Submits raw onboarding quiz answers and automatically derives soft skill scores and learning style. After saving the assessment, this endpoint triggers background generation of the coder's first interpretive learning plan.
+
+**POST** `/api/diagnostic`
+
+<Note>
+This endpoint requires authentication and the `coder` role.
+</Note>
+
+<ParamField body="answers" type="array" required>
+  Array of answer objects from the 20-question onboarding quiz
+  <Expandable title="answer object structure">
+    <ParamField body="questionId" type="number" required>
+      Question identifier (1-20)
+    </ParamField>
+    <ParamField body="optionId" type="string" required>
+      Selected option identifier (a, b, c, d, etc.)
+    </ParamField>
+    <ParamField body="score" type="string" required>
+      Learning style tag associated with this answer. Possible values:
+      - VARK: `V` (visual), `A` (auditory), `R` (reading), `K` (kinesthetic)
+      - ILS: `ACT` (active), `REF` (reflective), `SNS` (sensing), `INT` (intuitive), `VIS` (visual), `VRB` (verbal), `SEQ` (sequential), `GLO` (global)
+      - Kolb: `CE` (concrete experience), `RO` (reflective observation), `AC` (abstract conceptualization), `AE` (active experimentation)
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseExample>
+```json Response
+{
+  "message": "Diagnostic saved successfully",
+  "planRequested": true,
+  "diagnostic": {
+    "coderId": 42,
+    "autonomy": 4,
+    "timeManagement": 3,
+    "problemSolving": 5,
+    "communication": 4,
+    "teamwork": 4,
+    "learningStyle": "visual",
+    "assessedAt": "2024-03-14T10:30:00Z"
+  }
+}
+```
+</ResponseExample>
+
+<ResponseField name="message" type="string">
+  Success confirmation message
+</ResponseField>
+
+<ResponseField name="planRequested" type="boolean">
+  Indicates that background plan generation has been triggered
+</ResponseField>
+
+<ResponseField name="diagnostic" type="object">
+  Saved diagnostic assessment results
+  <Expandable title="properties">
+    <ResponseField name="coderId" type="number">
+      User ID of the coder
+    </ResponseField>
+    <ResponseField name="autonomy" type="number">
+      Autonomy score (1-5), derived from REF + AC + RO tags
+    </ResponseField>
+    <ResponseField name="timeManagement" type="number">
+      Time management score (1-5), derived from SEQ + AE + SNS tags
+    </ResponseField>
+    <ResponseField name="problemSolving" type="number">
+      Problem solving score (1-5), derived from GLO + AC + INT tags
+    </ResponseField>
+    <ResponseField name="communication" type="number">
+      Communication score (1-5), derived from ACT + CE + VRB tags
+    </ResponseField>
+    <ResponseField name="teamwork" type="number">
+      Teamwork score (1-5), derived from ACT + CE + SNS tags
+    </ResponseField>
+    <ResponseField name="learningStyle" type="string">
+      Dominant learning style: `visual`, `auditory`, `reading`, `kinesthetic`, or `mixed`
+    </ResponseField>
+    <ResponseField name="assessedAt" type="string">
+      ISO 8601 timestamp of when the assessment was completed
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Get Assessment Results
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/diagnostic/me \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves the diagnostic assessment for the currently authenticated coder.
+
+**GET** `/api/diagnostic/me`
+
+<Note>
+This endpoint requires authentication and the `coder` role.
+</Note>
+
+<ResponseExample>
+```json Response
+{
+  "diagnostic": {
+    "coderId": 42,
+    "autonomy": 4,
+    "timeManagement": 3,
+    "problemSolving": 5,
+    "communication": 4,
+    "teamwork": 4,
+    "learningStyle": "visual",
+    "assessedAt": "2024-03-14T10:30:00Z"
+  }
+}
+```
+
+```json Not Found
+{
+  "error": "Diagnostic not found",
+  "message": "You have not completed the assessment yet"
+}
+```
+</ResponseExample>
+
+### Get All Diagnostics (TL Only)
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/diagnostic/all \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves all diagnostic assessments with coder information. Only accessible to Team Leaders.
+
+**GET** `/api/diagnostic/all`
+
+<Warning>
+This endpoint requires authentication and the `tl` role. Attempting to access as a coder returns 403 Forbidden.
+</Warning>
+
+<ResponseExample>
+```json Response
+{
+  "diagnostics": [
+    {
+      "coderId": 42,
+      "coderEmail": "user@example.com",
+      "coderName": "John Doe",
+      "autonomy": 4,
+      "timeManagement": 3,
+      "problemSolving": 5,
+      "communication": 4,
+      "teamwork": 4,
+      "learningStyle": "visual",
+      "assessedAt": "2024-03-14T10:30:00Z"
+    },
+    {
+      "coderId": 43,
+      "coderEmail": "jane@example.com",
+      "coderName": "Jane Smith",
+      "autonomy": 3,
+      "timeManagement": 5,
+      "problemSolving": 4,
+      "communication": 5,
+      "teamwork": 5,
+      "learningStyle": "kinesthetic",
+      "assessedAt": "2024-03-14T11:00:00Z"
+    }
+  ],
+  "total": 2
+}
+```
+</ResponseExample>
+
+<ResponseField name="diagnostics" type="array">
+  Array of all diagnostic assessments with coder details
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total count of diagnostics returned
+</ResponseField>
+
+## Scoring Algorithm
+
+The diagnostic system uses a sophisticated scoring algorithm that maps learning style preferences to soft skill competencies:
+
+### Learning Style Derivation
+
+The dominant learning style is determined by tallying VARK + ILS visual/verbal tags:
+
+```javascript
+const vark = {
+  visual: (tally['V'] || 0) + (tally['VIS'] || 0),
+  auditory: (tally['A'] || 0) + (tally['VRB'] || 0),
+  reading: tally['R'] || 0,
+  kinesthetic: tally['K'] || 0
+}
+```
+
+The style with the highest count (≥35% of total) becomes the dominant style. Otherwise, it's classified as `mixed`.
+
+### Soft Skill Score Mapping
+
+Each soft skill is calculated from specific tag combinations:
+
+| Soft Skill | Formula | Tags Used |
+|------------|---------|----------|
+| **Autonomy** | REF + AC + RO | Reflective, Abstract Conceptualization, Reflective Observation |
+| **Time Management** | SEQ + AE + SNS | Sequential, Active Experimentation, Sensing |
+| **Problem Solving** | GLO + AC + INT | Global, Abstract Conceptualization, Intuitive |
+| **Communication** | ACT + CE + VRB | Active, Concrete Experience, Verbal |
+| **Teamwork** | ACT + CE + SNS | Active, Concrete Experience, Sensing |
+
+Scores are scaled from raw tag counts to a 1-5 scale:
+
+```javascript
+const scale = (count, max) => 
+  Math.min(5, Math.max(1, Math.round((count / max) * 4) + 1))
+```
+
+### Assessment Fields
+
+<ParamField body="autonomy" type="number">
+  **Autonomy** (1-5): Measures self-direction and independent learning ability. High scores indicate preference for self-paced learning and minimal guidance.
+</ParamField>
+
+<ParamField body="time_management" type="number">
+  **Time Management** (1-5): Assesses planning, organization, and structured approach to tasks. Higher scores correlate with sequential, methodical learners.
+</ParamField>
+
+<ParamField body="problem_solving" type="number">
+  **Problem Solving** (1-5): Evaluates analytical thinking and ability to tackle complex challenges. High scores indicate big-picture, abstract thinkers.
+</ParamField>
+
+<ParamField body="communication" type="number">
+  **Communication** (1-5): Measures verbal expression and collaborative communication. High scores suggest active, expressive learners.
+</ParamField>
+
+<ParamField body="teamwork" type="number">
+  **Teamwork** (1-5): Assesses collaboration skills and group work preference. High scores indicate preference for cooperative learning.
+</ParamField>
+
+<ParamField body="learning_style" type="string">
+  **Learning Style**: Dominant VARK preference
+  - `visual`: Prefers diagrams, charts, spatial understanding
+  - `auditory`: Learns best through listening and discussion
+  - `reading`: Prefers written materials and note-taking
+  - `kinesthetic`: Hands-on, experiential learning
+  - `mixed`: No single dominant style (multimodal learner)
+</ParamField>
+
+## Plan Generation
+
+After saving a diagnostic, the system automatically triggers generation of an **interpretive plan** - a personalized 20-day learning plan tailored to the coder's soft skill profile and learning style.
+
+This happens asynchronously via a Python microservice:
+
+```javascript
+fetch(`${PYTHON_API}/generate-plan`, {
+  method: 'POST',
+  body: JSON.stringify({
+    coder_id: userId,
+    module_id: moduleId,
+    plan_type: 'interpretive',
+    current_week: 1
+  })
+})
+```
+
+The plan is saved to the `complementary_plans` table and becomes available via `/api/coder/plan`.
+
+<Info>
+Plan generation is fire-and-forget - the diagnostic endpoint responds immediately with `planRequested: true`. The actual plan becomes available within a few seconds and can be fetched from the coder dashboard or plan endpoints.
+</Info>
+
+## Error Responses
+
+<ResponseExample>
+```json 400 Bad Request
+{
+  "error": "answers array is required",
+  "expected": "{ answers: [{ questionId, optionId, score }] }"
+}
+```
+
+```json 404 Not Found
+{
+  "error": "Diagnostic not found",
+  "message": "You have not completed the assessment yet"
+}
+```
+
+```json 403 Forbidden (TL endpoint accessed by coder)
+{
+  "error": "Forbidden: insufficient permissions"
+}
+```
+
+```json 500 Internal Server Error
+{
+  "error": "Failed to save diagnostic"
+}
+```
+</ResponseExample>

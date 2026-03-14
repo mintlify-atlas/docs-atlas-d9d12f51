@@ -1,0 +1,267 @@
+---
+title: AI-Powered Learning Plans
+description: How Kairo generates personalized 4-week learning plans using AI, Moodle data, and soft skills assessments
+icon: 'brain-circuit'
+---
+
+Kairo's AI-powered learning plan generation is the core of the platform's adaptive learning system. Every student receives a personalized 4-week complementary plan that adapts to their unique learning style, soft skills profile, and academic performance.
+
+## How AI Learning Plans Work
+
+The platform generates two types of learning plans, each tailored to different stages of the student journey:
+
+<CardGroup cols={2}>
+  <Card title="Interpretive Plans" icon="compass">
+    Generated immediately after onboarding completes. Based on soft skills assessment and initial diagnostic results.
+  </Card>
+  <Card title="Analytical Plans" icon="chart-line">
+    Generated every Monday based on previous week's performance data, struggling topics, and progress trends.
+  </Card>
+</CardGroup>
+
+### Plan Generation Flow
+
+When a student requests a learning plan, the system:
+
+1. **Fetches student profile data** from PostgreSQL (soft skills, Moodle progress, module info)
+2. **Deactivates previous active plans** to ensure only one plan is active at a time
+3. **Builds context payload** with learning style, weakest soft skill, and performance metrics
+4. **Calls AI service** (Groq LLM with `llama-3.3-70b-versatile` model)
+5. **Persists the generated plan** to `complementary_plans` table with metadata snapshots
+6. **Logs the AI generation** in `ai_generation_log` for auditing
+
+```python
+# From backend-python/app/routers/roadmap.py
+@router.post("/generate-plan")
+async def generate_plan(req: GeneratePlanRequest):
+    """
+    Flow:
+      1. Validate plan_type
+      2. Fetch soft_skills, module, weeks, coder from Supabase
+      3. Deactivate any existing active plan for this coder
+      4. Build context dict (add weekly data for analytical)
+      5. Call AI service (selects correct prompt internally)
+      6. Persist plan + log generation
+    """
+    # Soft skills required for personalization
+    soft_skills = db_manager.get_soft_skills(req.coder_id)
+    if not soft_skills:
+        raise HTTPException(
+            status_code=400,
+            detail="No diagnostic found. Complete onboarding first."
+        )
+```
+
+<Info>
+The AI model responds **only with valid JSON**, no markdown or extra text. The system uses `response_format={"type": "json_object"}` to ensure structured output.
+</Info>
+
+## Integration with Moodle Data
+
+Learning plans are tightly integrated with the student's Moodle academic progress:
+
+- **Current week** in the module guides which topics to reinforce
+- **Average score** determines difficulty level and guidance detail
+- **Struggling topics** are prioritized in Week 1 of analytical plans
+- **Weeks completed** history reveals performance trends
+
+The platform stores a snapshot of Moodle status when each plan is generated:
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js
+const moodle_snapshot = {
+  plan_type: req.plan_type,
+  current_week: req.current_week,
+  module_name: module.get("name"),
+  total_weeks: module.get("total_weeks"),
+  // Analytical plans include performance data
+  ...(req.plan_type === "analytical" ? {
+    average_score: req.average_score,
+    struggling_topics: req.struggling_topics
+  } : {})
+};
+```
+
+## Learning Activity Types
+
+Each plan consists of **4 weeks × 5 days = 20 days** of structured activities. Every day contains two activities:
+
+<CardGroup cols={3}>
+  <Card title="Guided" icon="hand-holding-hand">
+    Detailed step-by-step instructions. Used for students with low autonomy (≤2/5). Includes multiple hints and explicit guidance.
+  </Card>
+  <Card title="Semi-Guided" icon="map-signs">
+    Moderate scaffolding with key checkpoints. For students with medium autonomy (3/5). Balances direction with independence.
+  </Card>
+  <Card title="Autonomous" icon="person-hiking">
+    Minimal guidance, research-based challenges. For students with high autonomy (≥4/5). Encourages self-directed exploration.
+  </Card>
+</CardGroup>
+
+### Daily Activity Structure
+
+Each day includes:
+
+- **Technical Activity (45 minutes)**: Reinforces module content adapted to learning style
+- **Soft Skill Activity (20 minutes)**: Targets the student's weakest soft skill dimension
+
+```json
+{
+  "day": 1,
+  "technical_activity": {
+    "title": "Construir una consulta JOIN entre tres tablas",
+    "description": "Pasos específicos adaptados al estilo Visual",
+    "duration_minutes": 45,
+    "difficulty": "intermediate",
+    "resources": ["PostgreSQL Docs: JOIN Types"]
+  },
+  "soft_skill_activity": {
+    "title": "Planifica tu semana técnica",
+    "skill": "time_management",
+    "description": "Usa la técnica Pomodoro para dividir tareas",
+    "duration_minutes": 20,
+    "reflection_prompt": "¿Qué obstáculos enfrentaste al planificar?"
+  }
+}
+```
+
+## Adaptation to Learning Styles
+
+The AI uses the student's identified learning style to format **every single activity**. The platform supports five learning styles based on VARK and Kolb models:
+
+| Learning Style | Activity Format Adaptation |
+|----------------|---------------------------|
+| **Visual** | Prioritizes diagrams, mind maps, visual tutorials (YouTube), side-by-side comparisons |
+| **Kinesthetic** | Hands-on coding challenges, mini-projects, debugging real bugs, immediate execution |
+| **Reading/Writing** | Official documentation (MDN, PostgreSQL Docs), article-based learning, written summaries |
+| **Auditory** | Podcasts, verbal explanations, rubber duck debugging, record-and-review exercises |
+| **Mixed** | Combines video context + documentation + practical exercise for each concept |
+
+<Tip>
+The learning style is determined during onboarding through a 30-question diagnostic covering VARK, ILS (Index of Learning Styles), and Kolb's experiential learning theory.
+</Tip>
+
+## Soft Skills Integration
+
+The platform assesses five soft skills dimensions on a 1-5 scale:
+
+```sql
+-- From database/schema.sql
+CREATE TABLE soft_skills_assessment (
+  coder_id INT NOT NULL UNIQUE,
+  autonomy INT NOT NULL CHECK (autonomy BETWEEN 1 AND 5),
+  time_management INT NOT NULL CHECK (time_management BETWEEN 1 AND 5),
+  problem_solving INT NOT NULL CHECK (problem_solving BETWEEN 1 AND 5),
+  communication INT NOT NULL CHECK (communication BETWEEN 1 AND 5),
+  teamwork INT NOT NULL CHECK (teamwork BETWEEN 1 AND 5),
+  learning_style learning_style_enum NOT NULL
+);
+```
+
+The AI **always targets the weakest soft skill** with a mandatory 20-minute daily activity:
+
+```python
+# From backend-python/app/services/prompt_builder.py
+def _get_weakest_skill(skills: Dict) -> Tuple[str, int]:
+    """Returns (skill_key, score) for the lowest-scoring soft skill."""
+    return min(skills.items(), key=lambda x: x[1])
+```
+
+### Soft Skill Exercise Examples
+
+- **Autonomy**: Research-based tasks without tutorials, documentation-only challenges
+- **Time Management**: Pomodoro-timed exercises, explicit time-blocking activities
+- **Problem Solving**: Debugging challenges, error analysis with progressive hints
+- **Communication**: README writing, technical explanation exercises
+- **Teamwork**: Pair programming activities, peer code review tasks
+
+## Example Plan Structure
+
+Here's what a generated plan looks like in the database:
+
+```json
+{
+  "plan_type": "interpretive",
+  "targeted_soft_skill": "time_management",
+  "learning_style_applied": "Kinestésico",
+  "summary": "Basado en tu perfil kinestésico y necesidad de mejorar gestión del tiempo, este plan combina retos de código cronometrados con técnicas Pomodoro aplicadas a cada ejercicio.",
+  "weeks": [
+    {
+      "week_number": 1,
+      "focus": "Consultas SQL básicas y filtrado de datos",
+      "days": [
+        {
+          "day": 1,
+          "technical_activity": { /* 45 min coding challenge */ },
+          "soft_skill_activity": { /* 20 min time management */ }
+        }
+        // ... 4 more days
+      ]
+    }
+    // ... 3 more weeks
+  ]
+}
+```
+
+<Note>
+**Week 4, Day 5** is always reserved for a **Performance Test Simulation** that prepares students for the official module assessment.
+</Note>
+
+## AI Model & Prompt Engineering
+
+The system uses **Groq's LLM API** with the `llama-3.3-70b-versatile` model:
+
+```python
+# From backend-python/app/services/ia_services.py
+response = client.chat.completions.create(
+    model=MODEL,  # llama-3.3-70b-versatile
+    messages=[
+        {
+            "role": "system",
+            "content": (
+                "Eres Kairo, un arquitecto educativo de Riwi. "
+                "Respondes ÚNICAMENTE con JSON válido, sin texto adicional."
+            )
+        },
+        {"role": "user", "content": prompt}
+    ],
+    temperature=0.7,
+    max_tokens=8192,
+    response_format={"type": "json_object"}
+)
+```
+
+The prompts are dynamically built based on plan type:
+
+- **Interpretive prompts**: Focus on "based on how you learn and your initial results"
+- **Analytical prompts**: Focus on "last week we detected X, this week we address it with Y"
+
+## Error Handling & Fallbacks
+
+If AI generation fails, the system returns a safe fallback structure:
+
+```python
+def _fallback_plan(plan_type: str, reason: str) -> Dict:
+    """Returns a safe fallback structure so the DB insert never fails."""
+    return {
+        "plan_type": plan_type,
+        "status": "fallback",
+        "targeted_soft_skill": "autonomy",
+        "learning_style_applied": "mixed",
+        "summary": f"Plan no disponible temporalmente: {reason}",
+        "weeks": []
+    }
+```
+
+This ensures students always receive a response, and Team Leaders are alerted through the generation log.
+
+## Related Features
+
+<CardGroup cols={2}>
+  <Card title="Soft Skills Assessment" href="/features/soft-skills" icon="brain">
+    Learn about the 5 dimensions and learning style identification
+  </Card>
+  <Card title="Progress Tracking" href="/features/progress-tracking" icon="chart-line">
+    How students track activity completion and submit evidence
+  </Card>
+</CardGroup>

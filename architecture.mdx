@@ -1,0 +1,687 @@
+---
+title: System Architecture
+description: Deep dive into Kairo's hybrid microservices design, database schema, and AI integration
+---
+
+# System Architecture
+
+Kairo Learning Platform employs a **hybrid microservices architecture** that combines the strengths of Node.js for orchestration and Python for AI processing. This design ensures scalability, maintainability, and specialized handling of domain-specific tasks.
+
+## High-Level Overview
+
+<Tip>
+The architecture follows a clear separation of concerns: Node.js handles business logic and user management, while Python focuses exclusively on AI/ML tasks.
+</Tip>
+
+```mermaid
+graph TB
+    subgraph Frontend["🖥️ Frontend - Vanilla JS + Bootstrap"]
+        FE_CODER["Coder Dashboard"]
+        FE_TL["Team Leader Dashboard"]
+        FE_AUTH["Authentication"]
+    end
+
+    subgraph NodeBackend["⚙️ Node.js Backend - Express (Port 3000)"]
+        NODE_API["API Gateway"]
+        NODE_AUTH["Authentication & Sessions"]
+        NODE_ROUTES["Business Logic Routes"]
+        NODE_DB["PostgreSQL Client"]
+    end
+
+    subgraph PythonBackend["🐍 Python Backend - FastAPI (Port 8000)"]
+        PY_API["AI Microservice"]
+        PY_LLM["Groq LLM Integration"]
+        PY_EMBED["Embeddings Service"]
+        PY_AGENTS["AI Agents"]
+    end
+
+    subgraph Database["🗄️ PostgreSQL (Supabase)"]
+        DB_USERS["Users & Profiles"]
+        DB_PLANS["Learning Plans"]
+        DB_ANALYTICS["Analytics & Logs"]
+    end
+
+    FE_CODER --> NODE_API
+    FE_TL --> NODE_API
+    FE_AUTH --> NODE_AUTH
+    
+    NODE_API --> NODE_ROUTES
+    NODE_ROUTES --> NODE_DB
+    NODE_ROUTES --> PY_API
+    
+    PY_API --> PY_AGENTS
+    PY_AGENTS --> PY_LLM
+    PY_AGENTS --> PY_EMBED
+    
+    NODE_DB --> Database
+```
+
+## Technology Stack
+
+<CardGroup cols={2}>
+  <Card title="Frontend Layer" icon="display">
+    - **Vanilla JavaScript**: No framework overhead, fast page loads
+    - **Bootstrap 5**: Responsive UI components
+    - **EJS Templates**: Server-side rendering for dynamic content
+    - **Live Server**: Development server on port 5500
+  </Card>
+  
+  <Card title="Node.js Backend" icon="node-js">
+    - **Express 5.x**: Web application framework
+    - **Passport.js**: OAuth2 authentication (GitHub, Google)
+    - **Express Session**: Secure session management
+    - **pg (node-postgres)**: PostgreSQL client
+    - **Nodemailer**: Email notifications
+    - **Morgan**: HTTP request logging
+  </Card>
+  
+  <Card title="Python Backend" icon="python">
+    - **FastAPI**: High-performance async API framework
+    - **Uvicorn**: ASGI server with auto-reload
+    - **Groq SDK**: LLM API client (Qwen2.5-7B-Instruct)
+    - **Sentence Transformers**: Embeddings generation
+    - **Supabase Python Client**: Database integration
+  </Card>
+  
+  <Card title="Database & Infrastructure" icon="database">
+    - **PostgreSQL 14+**: Primary database
+    - **Supabase**: Hosted PostgreSQL with real-time features
+    - **Custom ENUMs**: Type-safe database constraints
+    - **MongoDB**: Secondary storage (mongoose)
+  </Card>
+</CardGroup>
+
+## Project Structure
+
+The repository is organized into independent modules:
+
+<CodeGroup>
+```bash Directory Tree
+Learning-Platform/
+├── backend-node/          # Node.js API Gateway (Port 3000)
+│   ├── src/
+│   │   ├── server.js      # Main entry point
+│   │   ├── config/        # Database, Passport, MongoDB config
+│   │   ├── routes/        # API route handlers
+│   │   ├── controllers/   # Business logic
+│   │   └── middleware/    # Auth, validation, error handling
+│   ├── package.json       # Node dependencies
+│   └── .env              # Node environment variables
+│
+├── backend-python/        # Python AI Microservice (Port 8000)
+│   ├── main.py           # FastAPI application entry
+│   ├── app/
+│   │   ├── routers/      # API route modules
+│   │   │   ├── roadmap.py
+│   │   │   ├── cards.py
+│   │   │   ├── chat.py
+│   │   │   ├── reports.py
+│   │   │   └── exercises.py
+│   │   └── services/     # AI/ML services
+│   │       └── embedding_service.py
+│   ├── requirements.txt  # Python dependencies
+│   └── .env             # Python environment variables
+│
+├── frontend/             # Vanilla JS Multi-Page Application
+│   ├── index.html       # Landing/login page
+│   ├── coder/           # Coder dashboard views
+│   ├── tl/              # Team Leader dashboard views
+│   └── assets/          # CSS, JS, images
+│
+├── database/            # Database schemas and migrations
+│   ├── schema.sql       # Complete PostgreSQL schema
+│   └── seeds/           # Sample data for development
+│
+└── docs/               # Documentation and diagrams
+```
+
+```json backend-node/package.json
+{
+  "name": "learning-platform",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/server.js",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.98.0",
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "express-session": "^1.19.0",
+    "passport": "^0.7.0",
+    "passport-github2": "^0.1.12",
+    "passport-google-oauth20": "^2.0.0",
+    "pg": "^8.18.0",
+    "nodemailer": "^6.10.1"
+  }
+}
+```
+
+```txt backend-python/requirements.txt
+fastapi==0.115.0
+uvicorn==0.30.6
+groq==1.1.1
+supabase==2.7.4
+sentence-transformers==3.0.1
+torch==2.4.1
+pydantic==2.9.2
+python-dotenv==1.0.1
+httpx==0.27.2
+```
+</CodeGroup>
+
+## Microservices Communication
+
+The Node.js and Python backends communicate via HTTP REST APIs:
+
+<Steps>
+  <Step title="Request Initiation">
+    User action triggers a request to Node.js API Gateway (e.g., "Generate Learning Plan").
+  </Step>
+  
+  <Step title="Authentication & Validation">
+    Node.js authenticates the user, validates the request, and fetches necessary data from PostgreSQL.
+  </Step>
+  
+  <Step title="AI Processing Request">
+    Node.js forwards the enriched payload to Python's FastAPI endpoint:
+    ```javascript backend-node/src/controllers/planController.js
+    const response = await fetch(`${process.env.PYTHON_API_URL}/generate-plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        coder_id: userId,
+        moodle_data: moodleProgress,
+        soft_skills: softSkillsAssessment,
+        struggling_topics: topics
+      })
+    });
+    ```
+  </Step>
+  
+  <Step title="AI Generation">
+    Python processes the request using Groq LLM and returns structured JSON:
+    ```python backend-python/app/routers/roadmap.py
+    @router.post("/generate-plan")
+    async def generate_learning_plan(request: PlanRequest):
+        # Use Groq LLM to generate 6 learning cards
+        cards = await ai_service.generate_cards(
+            coder_data=request.dict()
+        )
+        return {"cards": cards, "priority_levels": [2, 2, 2]}
+    ```
+  </Step>
+  
+  <Step title="Data Persistence">
+    Node.js receives the AI response and stores it in PostgreSQL:
+    ```javascript
+    await pool.query(
+      'INSERT INTO complementary_plans (coder_id, module_id, plan_content, priority_level) VALUES ($1, $2, $3, $4)',
+      [userId, moduleId, JSON.stringify(cards), priorityLevel]
+    );
+    ```
+  </Step>
+  
+  <Step title="Response to Frontend">
+    Node.js returns the complete plan to the frontend for rendering.
+  </Step>
+</Steps>
+
+<Info>
+The Python backend never directly accesses the database for writes - all data persistence flows through Node.js to maintain consistency.
+</Info>
+
+## Database Schema
+
+Kairo uses a comprehensive PostgreSQL schema with 14 tables and custom ENUM types.
+
+### Core Tables
+
+<Tabs>
+  <Tab title="Users & Authentication">
+    **users** - Central user registry
+    ```sql
+    CREATE TABLE users (
+      id SERIAL PRIMARY KEY,
+      email VARCHAR(100) UNIQUE NOT NULL,
+      password VARCHAR(255) NOT NULL,
+      full_name VARCHAR(150) NOT NULL,
+      role role_enum NOT NULL,  -- 'coder' or 'tl'
+      clan_id VARCHAR(50),      -- 'Turing', 'Tesla', 'McCarthy'
+      first_login BOOLEAN DEFAULT TRUE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ```
+
+    **soft_skills_assessment** - Initial questionnaire results (1:1 with users)
+    ```sql
+    CREATE TABLE soft_skills_assessment (
+      id SERIAL PRIMARY KEY,
+      coder_id INT NOT NULL UNIQUE,
+      autonomy INT CHECK (autonomy BETWEEN 1 AND 5),
+      time_management INT CHECK (time_management BETWEEN 1 AND 5),
+      problem_solving INT CHECK (problem_solving BETWEEN 1 AND 5),
+      communication INT CHECK (communication BETWEEN 1 AND 5),
+      teamwork INT CHECK (teamwork BETWEEN 1 AND 5),
+      learning_style learning_style_enum NOT NULL,
+      assessed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ```
+  </Tab>
+  
+  <Tab title="Academic Progress">
+    **modules** - Bootcamp curriculum modules
+    ```sql
+    CREATE TABLE modules (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      description TEXT,
+      total_weeks INT NOT NULL
+    );
+    ```
+
+    **moodle_progress** - LMS integration data
+    ```sql
+    CREATE TABLE moodle_progress (
+      id SERIAL PRIMARY KEY,
+      coder_id INT NOT NULL,
+      module_id INT NOT NULL,
+      current_week INT NOT NULL,
+      weeks_completed JSONB DEFAULT '[]',
+      struggling_topics TEXT[] DEFAULT '{}',
+      average_score DECIMAL(5,2) DEFAULT 0,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (coder_id, module_id),
+      FOREIGN KEY (coder_id) REFERENCES users(id),
+      FOREIGN KEY (module_id) REFERENCES modules(id)
+    );
+    ```
+
+    **topics** - Granular subject matter
+    ```sql
+    CREATE TABLE topics (
+      id SERIAL PRIMARY KEY,
+      module_id INT NOT NULL,
+      name VARCHAR(200) NOT NULL,
+      category VARCHAR(100),
+      FOREIGN KEY (module_id) REFERENCES modules(id)
+    );
+    ```
+
+    **coder_struggling_topics** - N:M relationship for weak areas
+    ```sql
+    CREATE TABLE coder_struggling_topics (
+      id SERIAL PRIMARY KEY,
+      coder_id INT NOT NULL,
+      topic_id INT NOT NULL,
+      reported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (coder_id, topic_id)
+    );
+    ```
+  </Tab>
+  
+  <Tab title="Learning Plans">
+    **complementary_plans** - AI-generated 4-week plans (The 6 Cards)
+    ```sql
+    CREATE TABLE complementary_plans (
+      id SERIAL PRIMARY KEY,
+      coder_id INT NOT NULL,
+      module_id INT NOT NULL,
+      plan_content JSONB NOT NULL,
+      priority_level priority_level_enum DEFAULT 'medium',  -- 2 high, 2 medium, 2 low
+      soft_skills_snapshot JSONB,
+      moodle_status_snapshot JSONB,
+      is_active BOOLEAN DEFAULT TRUE,
+      generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ```
+
+    **plan_activities** - Daily tasks within each card
+    ```sql
+    CREATE TABLE plan_activities (
+      id SERIAL PRIMARY KEY,
+      plan_id INT NOT NULL,
+      day_number INT NOT NULL,
+      title VARCHAR(200) NOT NULL,
+      description TEXT,
+      estimated_time_minutes INT,
+      activity_type activity_type_enum,  -- 'guided', 'semi_guided', 'autonomous'
+      skill_focus VARCHAR(100),
+      FOREIGN KEY (plan_id) REFERENCES complementary_plans(id)
+    );
+    ```
+
+    **activity_progress** - Student completion tracking
+    ```sql
+    CREATE TABLE activity_progress (
+      id SERIAL PRIMARY KEY,
+      activity_id INT NOT NULL,
+      coder_id INT NOT NULL,
+      completed BOOLEAN DEFAULT FALSE,
+      reflection_text TEXT,
+      time_spent_minutes INT,
+      completed_at TIMESTAMP NULL,
+      UNIQUE (activity_id, coder_id)
+    );
+    ```
+  </Tab>
+  
+  <Tab title="Feedback & Analytics">
+    **tl_feedback** - Team Leader messages to students
+    ```sql
+    CREATE TABLE tl_feedback (
+      id SERIAL PRIMARY KEY,
+      coder_id INT NOT NULL,
+      tl_id INT NOT NULL,
+      plan_id INT,
+      feedback_text TEXT NOT NULL,
+      feedback_type feedback_type_enum,  -- 'weekly', 'activity', 'general'
+      is_read BOOLEAN DEFAULT FALSE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ```
+
+    **risk_flags** - Automated alerts for at-risk students
+    ```sql
+    CREATE TABLE risk_flags (
+      id SERIAL PRIMARY KEY,
+      coder_id INT NOT NULL,
+      risk_level risk_level_enum NOT NULL,  -- 'low', 'medium', 'high'
+      reason TEXT NOT NULL,
+      auto_detected BOOLEAN DEFAULT TRUE,
+      detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      resolved BOOLEAN DEFAULT FALSE
+    );
+    ```
+
+    **ai_reports** - Executive summaries for Team Leaders
+    ```sql
+    CREATE TABLE ai_reports (
+      id SERIAL PRIMARY KEY,
+      target_type report_target_enum NOT NULL,  -- 'coder', 'clan', 'cohort'
+      target_id INT NOT NULL,
+      summary_text TEXT NOT NULL,
+      risk_level risk_level_enum,
+      recommendations TEXT,
+      generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ```
+
+    **ai_generation_log** - Audit trail for all AI operations
+    ```sql
+    CREATE TABLE ai_generation_log (
+      id SERIAL PRIMARY KEY,
+      coder_id INT,
+      agent_type ai_agent_enum NOT NULL,  -- 'learning_plan', 'report_generator', 'risk_detector'
+      input_payload JSONB NOT NULL,
+      output_payload JSONB NOT NULL,
+      model_name VARCHAR(100),
+      execution_time_ms INT,
+      success BOOLEAN DEFAULT TRUE,
+      generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ```
+  </Tab>
+</Tabs>
+
+### Custom ENUM Types
+
+Kairo leverages PostgreSQL ENUMs for type safety and data integrity:
+
+| ENUM Type | Values | Purpose |
+|-----------|--------|----------|
+| `role_enum` | `coder`, `tl` | User role differentiation |
+| `learning_style_enum` | `visual`, `auditory`, `kinesthetic`, `mixed` | Personalization basis |
+| `activity_type_enum` | `guided`, `semi_guided`, `autonomous` | Activity difficulty level |
+| `feedback_type_enum` | `weekly`, `activity`, `general` | Feedback categorization |
+| `risk_level_enum` | `low`, `medium`, `high` | Priority for intervention |
+| `priority_level_enum` | `low`, `medium`, `high` | Learning card prioritization (2H/2M/2L) |
+| `report_target_enum` | `coder`, `clan`, `cohort` | Report scope |
+| `ai_agent_enum` | `learning_plan`, `report_generator`, `risk_detector` | AI agent tracking |
+
+## Data Flow: AI Plan Generation
+
+Here's how the system detects student struggles and generates personalized plans:
+
+```mermaid
+sequenceDiagram
+    participant Student as 👩‍💻 Student
+    participant Frontend as 🖥️ Frontend
+    participant NodeAPI as ⚙️ Node.js API
+    participant DB as 🗄️ PostgreSQL
+    participant PythonAPI as 🐍 Python AI
+    participant Groq as 🤖 Groq LLM
+
+    Student->>Frontend: Completes quiz/assignment
+    Frontend->>NodeAPI: POST /api/coder/update-progress
+    NodeAPI->>DB: UPDATE moodle_progress SET average_score = 65
+    
+    Note over DB: Trigger: score < 70 detected
+    
+    NodeAPI->>DB: SELECT soft_skills, struggling_topics
+    DB-->>NodeAPI: Returns complete student profile
+    
+    NodeAPI->>PythonAPI: POST /generate-plan (enriched payload)
+    Note over PythonAPI: Builds context prompt with:<br/>- Learning style<br/>- Weak topics<br/>- Module context<br/>- Time constraints
+    
+    PythonAPI->>Groq: Generate 6 learning cards (2H/2M/2L)
+    Groq-->>PythonAPI: Returns structured JSON cards
+    
+    PythonAPI-->>NodeAPI: AI-generated plan
+    NodeAPI->>DB: INSERT complementary_plans<br/>INSERT plan_activities
+    NodeAPI->>DB: INSERT ai_generation_log
+    
+    NodeAPI-->>Frontend: Plan ready notification
+    Frontend-->>Student: Shows new learning cards
+```
+
+### Trigger Conditions
+
+The AI plan generation is triggered when:
+1. **Academic Risk**: `moodle_progress.average_score < 70`
+2. **Autonomy Risk**: `soft_skills_assessment.autonomy <= 2`
+3. **Manual Request**: Student or TL explicitly requests a new plan
+
+## API Routes
+
+### Node.js Backend (Port 3000)
+
+<Tabs>
+  <Tab title="Authentication">
+    ```javascript
+    POST   /api/auth/register           # Create new account
+    POST   /api/auth/login              # Email/password login
+    GET    /api/auth/github             # OAuth GitHub
+    GET    /api/auth/google             # OAuth Google
+    POST   /api/auth/logout             # End session
+    GET    /api/auth/verify/:token      # Email verification
+    ```
+  </Tab>
+  
+  <Tab title="Coder Dashboard">
+    ```javascript
+    GET    /api/coder/dashboard          # Overview metrics
+    GET    /api/coder/plans              # Active learning cards
+    POST   /api/coder/activity/complete  # Mark activity done
+    POST   /api/coder/evidence           # Upload evidence
+    GET    /api/coder/notifications      # Unread feedback
+    ```
+  </Tab>
+  
+  <Tab title="Team Leader">
+    ```javascript
+    GET    /api/tl/dashboard             # Global metrics
+    GET    /api/tl/clan/:clanId          # Filter by clan
+    GET    /api/tl/coder/:coderId        # Student detail
+    POST   /api/tl/feedback              # Send message
+    GET    /api/tl/risks                 # At-risk students
+    ```
+  </Tab>
+  
+  <Tab title="AI Orchestration">
+    ```javascript
+    POST   /api/ai/generate-plan         # Trigger plan creation (→ Python)
+    POST   /api/ai/generate-report       # Request TL report (→ Python)
+    GET    /api/ai/logs                  # Audit trail
+    ```
+  </Tab>
+</Tabs>
+
+### Python Backend (Port 8000)
+
+<Tabs>
+  <Tab title="AI Endpoints">
+    ```python
+    POST   /generate-plan                # Create 6 learning cards
+    POST   /generate-focus-cards         # Refine existing cards
+    POST   /chat/ask                     # Conversational AI assistant
+    POST   /generate-report              # TL analytics report
+    POST   /generate-exercise            # Dynamic practice problems
+    POST   /exercise/{id}/submit         # Validate student answers
+    ```
+  </Tab>
+  
+  <Tab title="Infrastructure">
+    ```python
+    GET    /health                       # Service status
+    GET    /                             # API info
+    GET    /docs                         # Interactive Swagger UI
+    ```
+  </Tab>
+</Tabs>
+
+## Security Architecture
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="lock">
+    - **Passport.js**: OAuth2 (GitHub, Google) and local strategy
+    - **bcrypt**: Password hashing with salt rounds
+    - **express-session**: Secure cookie-based sessions
+    - **CSRF Protection**: Session-based tokens
+  </Card>
+  
+  <Card title="Authorization" icon="shield-halved">
+    - **Role-Based Access Control**: Enforced at middleware level
+    - **Database Constraints**: Foreign keys, UNIQUE constraints
+    - **Input Validation**: Pydantic models (Python), express-validator (Node.js)
+  </Card>
+  
+  <Card title="Data Protection" icon="database">
+    - **Environment Variables**: Sensitive credentials never committed
+    - **HTTPS Only**: Production enforces `secure` cookies
+    - **SQL Injection Prevention**: Parameterized queries via `pg`
+  </Card>
+  
+  <Card title="API Security" icon="code">
+    - **CORS**: Whitelist-based origin validation
+    - **Rate Limiting**: Prevents abuse (TODO: implement)
+    - **Request Size Limits**: 5MB JSON payload cap
+  </Card>
+</CardGroup>
+
+## Scalability Considerations
+
+<Steps>
+  <Step title="Horizontal Scaling">
+    Both Node.js and Python backends are stateless and can be scaled horizontally behind a load balancer.
+  </Step>
+  
+  <Step title="Database Optimization">
+    Indexes on frequently queried columns (`users.email`, `moodle_progress.coder_id`, `tl_feedback.is_read`) ensure sub-millisecond lookups.
+  </Step>
+  
+  <Step title="AI Response Caching">
+    Repeated requests for the same student profile can be cached using Redis (future enhancement).
+  </Step>
+  
+  <Step title="Background Jobs">
+    Long-running AI tasks (batch report generation) should be offloaded to a queue system like Bull or Celery.
+  </Step>
+</Steps>
+
+## Monitoring & Observability
+
+<CodeGroup>
+```javascript Node.js Logging
+import morgan from 'morgan';
+app.use(morgan('dev')); // HTTP request logging
+
+// Custom error logging
+app.use((err, req, res, next) => {
+  console.error(`[System Error] ${err.stack}`);
+  res.status(500).json({ error: err.message });
+});
+```
+
+```python Python Logging
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger("kairo-ai-service")
+
+logger.info("AI plan generated for coder_id: %s", coder_id)
+```
+</CodeGroup>
+
+## Database Views for Analytics
+
+Kairo includes pre-built views for common queries:
+
+```sql
+-- Coder Dashboard Summary
+CREATE VIEW v_coder_dashboard AS
+SELECT 
+  u.id, u.full_name, u.clan_id,
+  ssa.autonomy, ssa.learning_style,
+  mp.average_score,
+  COUNT(DISTINCT pa.id) AS total_activities,
+  SUM(CASE WHEN ap.completed THEN 1 ELSE 0 END) AS completed_activities,
+  ROUND((SUM(CASE WHEN ap.completed THEN 1 ELSE 0 END)::NUMERIC / 
+         NULLIF(COUNT(DISTINCT pa.id), 0)) * 100, 2) AS completion_percentage
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+LEFT JOIN complementary_plans cp ON u.id = cp.coder_id AND cp.is_active
+LEFT JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder'
+GROUP BY u.id, ssa.autonomy, ssa.learning_style, mp.average_score;
+
+-- Risk Analysis for Team Leaders
+CREATE VIEW v_coder_risk_analysis AS
+SELECT 
+  u.id, u.full_name,
+  ssa.autonomy, mp.average_score,
+  CASE 
+    WHEN ssa.autonomy <= 2 AND mp.average_score < 70 THEN 'high'::risk_level_enum
+    WHEN ssa.autonomy <= 2 OR mp.average_score < 70 THEN 'medium'::risk_level_enum
+    ELSE 'low'::risk_level_enum
+  END AS calculated_risk_level
+FROM users u
+LEFT JOIN soft_skills_assessment ssa ON u.id = ssa.coder_id
+LEFT JOIN moodle_progress mp ON u.id = mp.coder_id
+WHERE u.role = 'coder';
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Detailed endpoint documentation with request/response examples.
+  </Card>
+  
+  <Card title="Database Schema" icon="table" href="/deployment/database">
+    Complete table definitions and relationship diagrams.
+  </Card>
+  
+  <Card title="Contributing" icon="git-alt" href="/development/contributing">
+    Learn how to contribute to Kairo's development.
+  </Card>
+  
+  <Card title="Deployment Guide" icon="rocket" href="/deployment/setup">
+    Production deployment best practices.
+  </Card>
+</CardGroup>

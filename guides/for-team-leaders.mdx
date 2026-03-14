@@ -1,0 +1,708 @@
+---
+title: "For Team Leaders"
+description: "Monitor student progress, identify at-risk coders, and provide targeted feedback using Kairo's analytics dashboard"
+---
+
+As a Team Leader (TL) at Riwi, you use Kairo to monitor your clan's progress, detect struggling students early, and provide personalized feedback at scale.
+
+## Dashboard Overview
+
+Your TL dashboard (`/tl/dashboard.html`) provides real-time analytics for your entire clan.
+
+### Accessing the Dashboard
+
+Login with a `role: 'tl'` account. The route is protected by:
+
+```javascript
+// Backend middleware
+router.use(isAuthenticated, hasRole('tl'));
+```
+
+You'll see your assigned clan automatically based on your user profile.
+
+### Key Statistics
+
+The top stats row shows clan health at a glance:
+
+<CardGroup cols={3}>
+  <Card title="Total Coders" icon="users">
+    All students assigned to your clan (Turing, Tesla, or McCarthy)
+  </Card>
+  
+  <Card title="Onboarding Complete" icon="circle-check">
+    Students who finished the 30-question soft skills assessment and have an active learning plan
+  </Card>
+  
+  <Card title="Pending" icon="hourglass-half">
+    Students who registered but haven't completed onboarding
+  </Card>
+  
+  <Card title="At Risk" icon="triangle-exclamation">
+    Students flagged by AI as needing intervention (low autonomy + low scores)
+  </Card>
+  
+  <Card title="Average Score" icon="chart-line">
+    Mean Moodle performance across your entire clan
+  </Card>
+</CardGroup>
+
+<Info>
+These metrics are calculated in real-time from the `users`, `soft_skills_assessment`, `moodle_progress`, and `risk_flags` tables.
+</Info>
+
+## Clan Analytics
+
+### Soft Skills Overview
+
+The first chart shows your clan's average soft skill scores across all five dimensions:
+
+```javascript
+// Calculated from soft_skills_assessment table
+SELECT 
+  AVG(autonomy) AS avg_autonomy,
+  AVG(time_management) AS avg_time_mgmt,
+  AVG(problem_solving) AS avg_problem_solving,
+  AVG(communication) AS avg_communication,
+  AVG(teamwork) AS avg_teamwork
+FROM soft_skills_assessment ssa
+JOIN users u ON u.id = ssa.coder_id
+WHERE u.clan_id = 'Turing' AND u.role = 'coder';
+```
+
+Each skill is displayed as a horizontal bar (1-5 scale). This helps you identify clan-wide strengths and weaknesses.
+
+<Tip>
+If your clan scores low on **autonomy** (< 2.5 average), focus on assigning more guided activities and providing structured feedback.
+</Tip>
+
+### Learning Styles Distribution
+
+The pie chart breaks down your clan by learning preference:
+
+<Tabs>
+  <Tab title="Visual">
+    Students who learn best through diagrams, charts, and spatial organization. They prefer:
+    - Mind maps and flowcharts
+    - Color-coded notes
+    - Video demonstrations
+  </Tab>
+  
+  <Tab title="Auditory">
+    Students who retain information through listening and discussion. They excel with:
+    - Verbal explanations
+    - Group discussions
+    - Podcasts and lectures
+  </Tab>
+  
+  <Tab title="Kinesthetic">
+    Students who learn by doing. They need:
+    - Hands-on coding exercises
+    - Trial-and-error experimentation
+    - Real-world projects
+  </Tab>
+  
+  <Tab title="Mixed">
+    Students who use a combination of learning modes or don't have a strong preference
+  </Tab>
+</Tabs>
+
+```javascript
+// Learning style counts
+{
+  "visual": 12,
+  "auditory": 5,
+  "kinesthetic": 18,
+  "mixed": 8
+}
+```
+
+This data helps you tailor clan-wide workshops and recommend resources.
+
+## Student Progress Table
+
+The main table lists all coders in your clan with sortable columns.
+
+### Table Columns
+
+| Column | Description | Source |
+|--------|-------------|--------|
+| **Name** | Student full name | `users.full_name` |
+| **Score** | Current Moodle average | `moodle_progress.average_score` |
+| **Week** | Current week in module | `moodle_progress.current_week` |
+| **Learning Style** | Visual/Auditory/Kinesthetic/Mixed | `soft_skills_assessment.learning_style` |
+| **Status** | Onboarding status or risk flag | Calculated from multiple tables |
+
+### Filter Options
+
+Use the filter chips to focus on specific groups:
+
+<CardGroup cols={3}>
+  <Card title="All" icon="list">
+    Show every student in your clan
+  </Card>
+  
+  <Card title="At Risk" icon="exclamation-triangle">
+    Only students with active `risk_flags` (resolved = false)
+  </Card>
+  
+  <Card title="Pending" icon="clock">
+    Students who haven't completed onboarding (no soft skills assessment)
+  </Card>
+</CardGroup>
+
+**Backend endpoint**: `GET /api/tl/dashboard`
+
+```javascript
+// Example response structure
+{
+  "clan": "Turing",
+  "stats": {
+    "total": 43,
+    "completed_onboarding": 38,
+    "pending": 5,
+    "at_risk": 7,
+    "avg_score": 78.5
+  },
+  "coders": [
+    {
+      "id": 123,
+      "full_name": "Maria Garcia",
+      "email": "maria@riwi.io",
+      "current_week": 4,
+      "average_score": 85,
+      "learning_style": "visual",
+      "risk_level": null,
+      "autonomy": 4,
+      "time_management": 3,
+      "problem_solving": 4,
+      "communication": 5,
+      "teamwork": 4
+    }
+  ]
+}
+```
+
+## Viewing Student Details
+
+Click any row to open the detail panel on the right.
+
+### Detail Panel Sections
+
+<Steps>
+  <Step title="Header">
+    Shows student name, clan badge, email, and risk status
+  </Step>
+  
+  <Step title="Meta Information">
+    - Current week in module
+    - Moodle score
+    - Learning style
+  </Step>
+  
+  <Step title="Soft Skills Bars">
+    Visual representation of all five soft skill scores (1-5)
+  </Step>
+  
+  <Step title="Feedback Form">
+    Interface to send messages directly to the student
+  </Step>
+  
+  <Step title="Action Buttons">
+    - **Send Feedback**: Posts message to `tl_feedback` table
+    - **Generate PDF**: Creates individual progress report
+  </Step>
+</Steps>
+
+### Student Soft Skills Breakdown
+
+The detail view shows each skill with a colored bar:
+
+```javascript
+// Example student profile
+{
+  "autonomy": 2,          // 🔴 Low - needs structured guidance
+  "time_management": 3,   // 🟡 Medium
+  "problem_solving": 4,   // 🟢 High
+  "communication": 3,     // 🟡 Medium  
+  "teamwork": 5          // 🟢 High
+}
+```
+
+<Warning>
+**Red flags to watch**:
+- Autonomy ≤ 2: Student struggles with self-directed learning
+- Time Management ≤ 2: Likely missing deadlines
+- Problem Solving ≤ 2: Needs extra support with debugging
+</Warning>
+
+## Understanding Risk Detection
+
+Kairo automatically flags at-risk students using the `v_coder_risk_analysis` database view.
+
+### Risk Calculation Logic
+
+The system evaluates:
+
+```sql
+-- Simplified risk detection query
+CASE 
+  WHEN ssa.autonomy <= 2 AND mp.average_score < 70 
+    THEN 'high'::risk_level_enum
+  WHEN ssa.autonomy <= 2 OR mp.average_score < 70 
+    THEN 'medium'::risk_level_enum
+  ELSE 'low'::risk_level_enum
+END AS calculated_risk_level
+FROM users u
+JOIN soft_skills_assessment ssa ON ssa.coder_id = u.id
+JOIN moodle_progress mp ON mp.coder_id = u.id;
+```
+
+### Risk Levels
+
+<Accordion title="High Risk">
+  **Criteria**:
+  - Autonomy score ≤ 2 **AND** Moodle score < 70%
+  - No learning plan activity in 7+ days
+  - Multiple unresolved risk flags
+  
+  **Recommended Actions**:
+  - Schedule 1-on-1 video call
+  - Assign a peer mentor
+  - Provide daily check-ins
+  - Request more `guided` activities in next AI plan
+</Accordion>
+
+<Accordion title="Medium Risk">
+  **Criteria**:
+  - Low autonomy (≤ 2) **OR** low score (< 70%), not both
+  - Completion rate < 50%
+  - Feedback marked unread for 5+ days
+  
+  **Recommended Actions**:
+  - Send encouraging feedback
+  - Share study resources
+  - Monitor weekly progress
+</Accordion>
+
+<Accordion title="Low Risk">
+  **Criteria**:
+  - All metrics healthy
+  - Active engagement (regular evidence submissions)
+  - No flags in `risk_flags` table
+  
+  **Recommended Actions**:
+  - Acknowledge achievements
+  - Provide stretch challenges
+</Accordion>
+
+### Risk Flags Table
+
+Risk alerts are stored in the `risk_flags` table:
+
+```sql
+CREATE TABLE risk_flags (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  risk_level risk_level_enum NOT NULL,  -- 'low' | 'medium' | 'high'
+  reason TEXT NOT NULL,                 -- Human-readable explanation
+  auto_detected BOOLEAN DEFAULT TRUE,   -- AI-generated vs. manual
+  detected_at TIMESTAMP DEFAULT NOW(),
+  resolved BOOLEAN DEFAULT FALSE,
+  resolved_at TIMESTAMP NULL
+);
+```
+
+Example flag:
+
+```javascript
+{
+  "coder_id": 156,
+  "risk_level": "high",
+  "reason": "Autonomy score 2/5 and Moodle average 65%. No activity submissions in 9 days.",
+  "auto_detected": true,
+  "detected_at": "2026-03-10T08:00:00Z",
+  "resolved": false
+}
+```
+
+<Tip>
+When you help a student improve, mark their flag as resolved manually or it will auto-resolve when their metrics improve.
+</Tip>
+
+## Providing Feedback
+
+Use the feedback form to send targeted messages to individual students.
+
+### Feedback Types
+
+<CardGroup cols={2}>
+  <Card title="Encouragement" icon="thumbs-up">
+    Positive reinforcement for completed activities or improved scores
+  </Card>
+  
+  <Card title="Improvement Area" icon="chart-line">
+    Constructive suggestions for specific skills (e.g., "Focus on SQL JOIN practice")
+  </Card>
+  
+  <Card title="Achievement" icon="trophy">
+    Recognition of standout work or milestones reached
+  </Card>
+  
+  <Card title="Warning" icon="triangle-exclamation">
+    Alerts for concerning patterns (missing deadlines, low engagement)
+  </Card>
+</CardGroup>
+
+### Sending Feedback
+
+<Steps>
+  <Step title="Select Student">
+    Click a row in the coders table to open their detail panel
+  </Step>
+  
+  <Step title="Choose Feedback Type">
+    Use the dropdown to categorize your message
+  </Step>
+  
+  <Step title="Write Message">
+    Enter personalized feedback in the textarea. Be specific and actionable:
+    
+    ✅ **Good**: "Your SQL project showed great understanding of JOINs. Next, practice subqueries using the examples in Week 5."
+    
+    ❌ **Vague**: "Good job, keep it up."
+  </Step>
+  
+  <Step title="Submit">
+    Click **Send**. The backend calls:
+    ```javascript
+    POST /api/tl/feedback
+    {
+      "coder_id": 123,
+      "tl_id": 5,
+      "feedback_text": "Your message here",
+      "feedback_type": "encouragement"
+    }
+    ```
+  </Step>
+</Steps>
+
+The student receives a notification with a red dot on their bell icon. The message appears in their dashboard feed.
+
+### Feedback Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Be Timely" icon="clock">
+    Respond to evidence submissions within 24-48 hours while the work is fresh
+  </Card>
+  
+  <Card title="Reference Specific Work" icon="link">
+    Mention the exact activity, project, or submission you're commenting on
+  </Card>
+  
+  <Card title="Balance Criticism" icon="scale-balanced">
+    Use the "sandwich" method: strength → area for growth → encouragement
+  </Card>
+  
+  <Card title="Provide Resources" icon="book">
+    Link to docs, tutorials, or past examples that can help
+  </Card>
+</CardGroup>
+
+## Generating Reports
+
+Kairo provides PDF export functionality for individual and clan-wide reports.
+
+### Individual Student Report
+
+Click the **PDF** button in the student detail panel to generate a report containing:
+
+- Student profile (name, clan, learning style)
+- Soft skills radar chart
+- Moodle progress graph
+- Activity completion rate
+- Recent evidence submissions
+- TL feedback history
+
+**Technical Implementation**:
+
+The frontend uses `jspdf` library:
+
+```javascript
+// Simplified version from dashboardTL.js
+const { jsPDF } = window.jspdf;
+const pdf = new jsPDF();
+
+pdf.setFontSize(18);
+pdf.text(`Progress Report: ${studentName}`, 20, 20);
+pdf.text(`Clan: ${clanId}`, 20, 30);
+pdf.text(`Moodle Score: ${score}%`, 20, 40);
+// ... add charts and data
+
+pdf.save(`${studentName}_report.pdf`);
+```
+
+### Clan Summary Report
+
+For cohort-wide analysis, the backend can generate aggregate reports via the `ai_reports` table:
+
+```sql
+CREATE TABLE ai_reports (
+  id SERIAL PRIMARY KEY,
+  target_type report_target_enum NOT NULL,  -- 'coder' | 'clan' | 'cohort'
+  target_id INT NOT NULL,                   -- clan_id or cohort_id
+  summary_text TEXT NOT NULL,               -- AI-generated insights
+  risk_level risk_level_enum,
+  recommendations TEXT,                     -- Suggested interventions
+  generated_at TIMESTAMP DEFAULT NOW(),
+  viewed_by_tl BOOLEAN DEFAULT FALSE
+);
+```
+
+Example clan report:
+
+```javascript
+{
+  "target_type": "clan",
+  "target_id": 1,  // Turing clan
+  "summary_text": "Clan Turing shows strong teamwork (avg 4.2/5) but struggles with autonomy (avg 2.1/5). 7 students are at high risk due to low Moodle scores.",
+  "risk_level": "medium",
+  "recommendations": [
+    "Schedule group study sessions to leverage teamwork strength",
+    "Assign peer mentors for high-risk students",
+    "Request more guided activities in AI-generated plans"
+  ]
+}
+```
+
+<Info>
+AI reports are generated weekly by the Python backend's `report_generator` agent.
+</Info>
+
+## Managing Clans
+
+Riwi coders are organized into three clans named after computing pioneers.
+
+### Clan Structure
+
+<CardGroup cols={3}>
+  <Card title="Turing" icon="brain">
+    Named after **Alan Turing**, father of computer science and artificial intelligence
+  </Card>
+  
+  <Card title="Tesla" icon="bolt">
+    Named after **Nikola Tesla**, inventor and electrical engineer known for innovation
+  </Card>
+  
+  <Card title="McCarthy" icon="robot">
+    Named after **John McCarthy**, creator of LISP and pioneer of AI research
+  </Card>
+</CardGroup>
+
+### Viewing Your Clan
+
+Your dashboard automatically filters to show only students in your assigned clan:
+
+```javascript
+// Backend query
+SELECT u.* 
+FROM users u
+WHERE u.clan_id = (SELECT clan FROM users WHERE id = TL_USER_ID)
+  AND u.role = 'coder';
+```
+
+The clan name appears in the dashboard heading:
+
+```html
+<h1 class="topbar-title">
+  Clan <span id="clan-heading" class="gradient-text">Turing</span>
+</h1>
+```
+
+### Clan Assignment
+
+Students are assigned to clans during registration. As a TL, you can request clan transfers through the admin panel if needed for balancing.
+
+## Analytics & Insights
+
+### Key Metrics to Track
+
+<Tabs>
+  <Tab title="Completion Rate">
+    **Formula**: 
+    ```javascript
+    (completed_activities / total_activities) * 100
+    ```
+    
+    **Healthy Range**: 60-80%
+    
+    Students below 50% need intervention.
+  </Tab>
+  
+  <Tab title="Moodle Score Trend">
+    Track week-over-week changes:
+    ```sql
+    SELECT 
+      coder_id,
+      current_week,
+      average_score,
+      LAG(average_score) OVER (PARTITION BY coder_id ORDER BY updated_at) AS prev_score
+    FROM moodle_progress;
+    ```
+    
+    Declining scores indicate growing struggle.
+  </Tab>
+  
+  <Tab title="Evidence Submission Frequency">
+    Students who submit evidence regularly are more engaged:
+    ```sql
+    SELECT coder_id, COUNT(*) AS submissions
+    FROM evidence_submissions
+    WHERE submitted_at >= NOW() - INTERVAL '7 days'
+    GROUP BY coder_id;
+    ```
+  </Tab>
+  
+  <Tab title="Time Spent Per Activity">
+    From `activity_progress.time_spent_minutes`:
+    - < 15 min: Possibly rushing
+    - 30-60 min: Healthy engagement
+    - > 120 min: May be stuck, needs help
+  </Tab>
+</Tabs>
+
+### Database Views for TL Analytics
+
+Kairo provides pre-built SQL views:
+
+**`v_coder_dashboard`**: Individual student summaries
+```sql
+SELECT * FROM v_coder_dashboard WHERE clan_id = 'Turing';
+```
+
+**`v_coder_risk_analysis`**: Risk calculations with soft skills + Moodle data
+```sql
+SELECT * FROM v_coder_risk_analysis 
+WHERE calculated_risk_level IN ('high', 'medium')
+ORDER BY calculated_risk_level DESC;
+```
+
+## Intervention Strategies
+
+Based on risk level and soft skill patterns, here are recommended interventions:
+
+### Low Autonomy (≤ 2/5)
+
+<Steps>
+  <Step title="Provide Structure">
+    Request AI to generate more `guided` activities with step-by-step instructions
+  </Step>
+  
+  <Step title="Set Clear Milestones">
+    Break projects into small, achievable daily tasks
+  </Step>
+  
+  <Step title="Check In Daily">
+    Quick Slack messages: "Did you complete today's activity?"
+  </Step>
+  
+  <Step title="Pair with Mentor">
+    Match with high-autonomy peer for guidance
+  </Step>
+</Steps>
+
+### Low Time Management (≤ 2/5)
+
+<Steps>
+  <Step title="Calendar Blocking">
+    Help student schedule specific coding hours
+  </Step>
+  
+  <Step title="Pomodoro Technique">
+    Suggest 25-minute focused sprints
+  </Step>
+  
+  <Step title="Deadline Reminders">
+    Enable push notifications for upcoming activities
+  </Step>
+</Steps>
+
+### Low Moodle Score (< 70%)
+
+<Steps>
+  <Step title="Identify Knowledge Gaps">
+    Review struggling topics from `moodle_progress.struggling_topics`
+  </Step>
+  
+  <Step title="Request Reinforcement Plan">
+    Ask Python backend to generate a plan targeting weak areas
+  </Step>
+  
+  <Step title="Assign Practice Exercises">
+    Use AI Trainer to create custom drills on specific topics
+  </Step>
+</Steps>
+
+## TL Workflow Example
+
+Here's a typical daily routine:
+
+<Steps>
+  <Step title="Morning: Review Dashboard (5 min)">
+    - Check "At Risk" filter
+    - Note any new risk flags
+    - Scan average clan score
+  </Step>
+  
+  <Step title="Midday: Send Feedback (15 min)">
+    - Review 3-5 recent evidence submissions
+    - Send personalized encouragement or suggestions
+    - Mark urgent risk flags for deeper investigation
+  </Step>
+  
+  <Step title="Afternoon: 1-on-1s (30 min)">
+    - Schedule calls with high-risk students
+    - Review their soft skills profile together
+    - Co-create action plan for improvement
+  </Step>
+  
+  <Step title="End of Day: Update Notes (5 min)">
+    - Document interventions in feedback log
+    - Mark resolved risk flags
+  </Step>
+</Steps>
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Monitor Trends, Not Snapshots" icon="chart-line">
+    One bad week doesn't mean crisis. Look for patterns over 2-3 weeks.
+  </Card>
+  
+  <Card title="Celebrate Wins" icon="trophy">
+    Send "achievement" feedback when students improve scores or complete plans.
+  </Card>
+  
+  <Card title="Be Proactive" icon="bolt">
+    Don't wait for students to ask for help. Reach out when metrics dip.
+  </Card>
+  
+  <Card title="Leverage AI Insights" icon="robot">
+    Trust the risk detection, but add human judgment to understand context.
+  </Card>
+  
+  <Card title="Document Everything" icon="file-pen">
+    Use the feedback system to create a paper trail of support efforts.
+  </Card>
+  
+  <Card title="Share Resources" icon="share-nodes">
+    Upload PDFs, guides, and tutorials to the resource library for students.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<Card title="Learn More" icon="book">
+  - [Soft Skills Assessment](/guides/soft-skills-assessment) - Understand what data you're seeing
+  - [Learning Plans](/guides/learning-plans) - How AI generates personalized plans
+  - [For Coders](/guides/for-coders) - See the student perspective
+</Card>

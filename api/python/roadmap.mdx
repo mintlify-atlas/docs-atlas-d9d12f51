@@ -1,0 +1,462 @@
+---
+title: "Learning Roadmap"
+description: "Generate personalized learning plans using AI analysis of coder profiles and performance data"
+---
+
+## Overview
+
+The Learning Roadmap API generates personalized 4-week learning plans tailored to each coder's profile, learning style, and performance. Plans are generated using **Groq's llama-3.3-70b-versatile** model and adapt to soft skills, Moodle progress, and struggling topics.
+
+## Generate Learning Plan
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.riwi.io/generate-plan \
+  -H "Content-Type: application/json" \
+  -d '{
+    "coder_id": 42,
+    "module_id": 3,
+    "plan_type": "interpretive",
+    "current_week": 1
+  }'
+```
+
+```python Python
+import requests
+
+response = requests.post(
+    "https://api.kairo.riwi.io/generate-plan",
+    json={
+        "coder_id": 42,
+        "module_id": 3,
+        "plan_type": "interpretive",
+        "current_week": 1
+    }
+)
+
+plan = response.json()
+print(f"Plan ID: {plan['plan_id']}")
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200 - Success
+{
+  "success": true,
+  "plan_id": 156,
+  "plan": {
+    "plan_type": "interpretive",
+    "targeted_soft_skill": "autonomy",
+    "learning_style_applied": "Visual",
+    "summary": "Plan personalizado para reforzar autonomía con enfoque visual en Bases de Datos.",
+    "weeks": [
+      {
+        "week_number": 1,
+        "focus": "Fundamentos de SQL y modelado de datos",
+        "days": [
+          {
+            "day": 1,
+            "technical_activity": {
+              "title": "Diseño de diagramas ER para bases de datos relacionales",
+              "description": "Crea un diagrama entidad-relación para un sistema de biblioteca",
+              "duration_minutes": 45,
+              "difficulty": "intermediate",
+              "resources": [
+                "https://dbdiagram.io",
+                "PostgreSQL Docs - Data Types"
+              ]
+            },
+            "soft_skill_activity": {
+              "title": "Investigación autónoma de modelado de datos",
+              "skill": "autonomy",
+              "description": "Investiga 3 patrones de diseño de BD usando solo documentación oficial",
+              "duration_minutes": 20,
+              "reflection_prompt": "¿Qué estrategias usaste para encontrar la información?"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "metadata": {
+    "plan_type": "interpretive",
+    "coder_id": 42,
+    "module_id": 3,
+    "module_name": "Bases de Datos",
+    "current_week": 1,
+    "execution_ms": 3456
+  }
+}
+```
+
+```json 400 - Invalid Plan Type
+{
+  "detail": "plan_type must be 'interpretive' or 'analytical', got 'invalid'"
+}
+```
+
+```json 400 - Missing Diagnostic
+{
+  "detail": "No diagnostic found for coder 42. Complete onboarding first."
+}
+```
+
+```json 404 - Module Not Found
+{
+  "detail": "Module 3 not found. Run seed_modules.sql first."
+}
+```
+</ResponseExample>
+
+### Request Body
+
+<ParamField body="coder_id" type="integer" required>
+  Unique identifier for the coder. Must have completed soft skills diagnostic.
+</ParamField>
+
+<ParamField body="module_id" type="integer" required>
+  ID of the module from the `modules` table.
+</ParamField>
+
+<ParamField body="plan_type" type="string" required>
+  Type of plan to generate:
+  - `interpretive` - First plan after onboarding, based on diagnostic results
+  - `analytical` - Subsequent plans based on weekly performance data
+</ParamField>
+
+<ParamField body="current_week" type="integer" default="1">
+  Current week number in the module (from Moodle progress).
+</ParamField>
+
+<ParamField body="average_score" type="float" default="0.0">
+  **Analytical plans only.** Average score from last week's Moodle activities.
+</ParamField>
+
+<ParamField body="struggling_topics" type="array" default="[]">
+  **Analytical plans only.** List of topics where the coder struggled.
+  
+  <Expandable title="Example">
+    ```json
+    ["SQL JOINs", "Subqueries", "Normalization"]
+    ```
+  </Expandable>
+</ParamField>
+
+<ParamField body="weeks_completed" type="array" default="[]">
+  **Analytical plans only.** Full history of completed weeks for trend analysis.
+  
+  <Expandable title="Structure">
+    ```json
+    [
+      {
+        "week": 1,
+        "average_score": 78.5,
+        "struggling_topics": ["JOINs"]
+      },
+      {
+        "week": 2,
+        "average_score": 85.2,
+        "struggling_topics": []
+      }
+    ]
+    ```
+  </Expandable>
+</ParamField>
+
+### Response Fields
+
+<ResponseField name="success" type="boolean">
+  Whether the plan was generated successfully.
+</ResponseField>
+
+<ResponseField name="plan_id" type="integer">
+  Database ID of the newly created plan.
+</ResponseField>
+
+<ResponseField name="plan" type="object">
+  The generated learning plan structure.
+  
+  <Expandable title="Plan Object">
+    <ResponseField name="plan.plan_type" type="string">
+      Either `interpretive` or `analytical`.
+    </ResponseField>
+    
+    <ResponseField name="plan.targeted_soft_skill" type="string">
+      The soft skill being strengthened (lowest scoring skill):
+      - `autonomy`
+      - `time_management`
+      - `problem_solving`
+      - `communication`
+      - `teamwork`
+    </ResponseField>
+    
+    <ResponseField name="plan.learning_style_applied" type="string">
+      Learning style used for activity formatting:
+      - `Visual` - Diagrams, videos, visual comparisons
+      - `Kinestésico` - Hands-on coding, live exercises
+      - `Lector/Escritor` - Documentation, written summaries
+      - `Auditivo` - Podcasts, verbal explanations
+      - `Mixto` - Combined approaches
+    </ResponseField>
+    
+    <ResponseField name="plan.summary" type="string">
+      2-sentence summary describing the plan's design rationale.
+    </ResponseField>
+    
+    <ResponseField name="plan.weeks" type="array">
+      Array of 4 week objects, each containing 5 days of activities.
+      
+      <Expandable title="Week Structure">
+        <ResponseField name="weeks[].week_number" type="integer">
+          Week number (1-4).
+        </ResponseField>
+        
+        <ResponseField name="weeks[].focus" type="string">
+          Technical focus area for the week.
+        </ResponseField>
+        
+        <ResponseField name="weeks[].days" type="array">
+          Array of 5 day objects.
+          
+          <Expandable title="Day Structure">
+            <ResponseField name="days[].day" type="integer">
+              Day number (1-5).
+            </ResponseField>
+            
+            <ResponseField name="days[].technical_activity" type="object">
+              45-minute technical activity adapted to learning style.
+              
+              <Expandable title="Technical Activity Fields">
+                - `title` (string) - Concrete, actionable title
+                - `description` (string) - Step-by-step instructions
+                - `duration_minutes` (integer) - Always 45
+                - `difficulty` (string) - `beginner`, `intermediate`, or `advanced`
+                - `resources` (array) - Real URLs and documentation links
+              </Expandable>
+            </ResponseField>
+            
+            <ResponseField name="days[].soft_skill_activity" type="object">
+              20-minute activity targeting the weakest soft skill.
+              
+              <Expandable title="Soft Skill Activity Fields">
+                - `title` (string) - Activity title
+                - `skill` (string) - Target skill key
+                - `description` (string) - Concrete exercise instructions
+                - `duration_minutes` (integer) - Always 20
+                - `reflection_prompt` (string) - Open-ended reflection question
+              </Expandable>
+            </ResponseField>
+          </Expandable>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="metadata" type="object">
+  Generation metadata.
+  
+  <Expandable title="Metadata Fields">
+    <ResponseField name="metadata.plan_type" type="string">
+      Plan type used.
+    </ResponseField>
+    
+    <ResponseField name="metadata.coder_id" type="integer">
+      Coder ID.
+    </ResponseField>
+    
+    <ResponseField name="metadata.module_id" type="integer">
+      Module ID.
+    </ResponseField>
+    
+    <ResponseField name="metadata.module_name" type="string">
+      Module name.
+    </ResponseField>
+    
+    <ResponseField name="metadata.current_week" type="integer">
+      Current week number.
+    </ResponseField>
+    
+    <ResponseField name="metadata.execution_ms" type="integer">
+      Generation time in milliseconds.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Plan Generation Flow
+
+1. **Validate** plan type (must be `interpretive` or `analytical`)
+2. **Fetch data** from Supabase:
+   - Soft skills diagnostic results
+   - Module configuration and week structure
+   - Coder profile information
+3. **Deactivate** any existing active plans for this coder
+4. **Build context** object with all required data
+5. **Select prompt** based on plan type:
+   - **Interpretive**: Uses `build_interpretive_prompt()` - First plan after onboarding
+   - **Analytical**: Uses `build_analytical_prompt()` - Adjusts based on performance
+6. **Call Groq API** with `llama-3.3-70b-versatile` model
+   - Temperature: 0.7
+   - Max tokens: 8192
+   - Response format: JSON object
+7. **Parse response** and extract JSON structure
+8. **Persist plan** to `learning_plans` table
+9. **Log generation** to `ai_generation_log` table
+10. **Return** plan with metadata
+
+## AI Model Configuration
+
+<CodeGroup>
+```python Groq Client
+from groq import Groq
+import os
+
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+response = client.chat.completions.create(
+    model="llama-3.3-70b-versatile",
+    messages=[
+        {
+            "role": "system",
+            "content": (
+                "Eres Kairo, un arquitecto educativo de Riwi. "
+                "Respondes ÚNICAMENTE con JSON válido."
+            )
+        },
+        {"role": "user", "content": prompt}
+    ],
+    temperature=0.7,
+    max_tokens=8192,
+    response_format={"type": "json_object"}
+)
+```
+
+```python Fallback Handling
+def _fallback_plan(plan_type: str, reason: str) -> dict:
+    """Safe fallback if AI generation fails."""
+    return {
+        "plan_type": plan_type,
+        "status": "fallback",
+        "targeted_soft_skill": "autonomy",
+        "learning_style_applied": "mixed",
+        "summary": f"Plan no disponible temporalmente: {reason}",
+        "weeks": []
+    }
+```
+</CodeGroup>
+
+## Learning Styles
+
+Plans adapt activity formats based on the coder's learning style from diagnostic:
+
+| Style | Technical Activities | Soft Skill Activities |
+|-------|---------------------|----------------------|
+| **Visual** | Diagrams, videos, visual comparisons, mind maps | Visual process mapping, Kanban boards |
+| **Kinestésico** | Live coding, debugging, hands-on projects | Timed challenges, Pomodoro technique |
+| **Lector/Escritor** | Official docs, articles, technical writing | Technical journaling, README writing |
+| **Auditivo** | Podcasts, verbal explanations, recordings | Rubber duck debugging, verbal reflection |
+| **Mixto** | Combination of all formats | Combined approaches |
+
+## Soft Skills Adaptation
+
+Each plan targets the **weakest soft skill** (lowest score 1-5):
+
+<AccordionGroup>
+  <Accordion title="Autonomy (autonomía)">
+    - Activities without explicit guides
+    - Self-directed research using official docs
+    - Independent decision-making exercises
+  </Accordion>
+  
+  <Accordion title="Time Management (gestión del tiempo)">
+    - Time-boxed activities with strict limits
+    - Pomodoro technique exercises
+    - Daily planning sessions
+  </Accordion>
+  
+  <Accordion title="Problem Solving (resolución de problemas)">
+    - Debugging challenges
+    - Error analysis exercises
+    - Progressive hint-based problems
+  </Accordion>
+  
+  <Accordion title="Communication (comunicación)">
+    - Technical documentation writing
+    - README creation
+    - Explaining concepts in simple terms
+  </Accordion>
+  
+  <Accordion title="Teamwork (trabajo en equipo)">
+    - Peer code review
+    - Pair programming sessions
+    - Collaborative feedback exercises
+  </Accordion>
+</AccordionGroup>
+
+## Plan Types
+
+### Interpretive Plans
+
+Generated **after onboarding** when the coder first completes the soft skills diagnostic.
+
+- Based on diagnostic results and learning style
+- No historical performance data
+- Tone: *"Based on how you learn and your initial results..."*
+- Uses `build_interpretive_prompt()`
+
+### Analytical Plans
+
+Generated **every Monday** based on previous week's performance.
+
+- Analyzes score trends and struggling topics
+- Week 1 directly addresses detected difficulties
+- Adjusts difficulty based on performance:
+  - Score < 70: More guidance, recovery activities
+  - Score ≥ 85: Increased difficulty, advanced challenges
+- Tone: *"Last week we detected X, this week we're addressing it with..."*
+- Uses `build_analytical_prompt()`
+
+## Database Operations
+
+<CodeGroup>
+```python Deactivate Previous Plans
+# Before creating new plan
+db_manager.deactivate_plans(coder_id)
+```
+
+```python Save Plan
+plan_id = db_manager.save_plan(
+    coder_id=req.coder_id,
+    module_id=req.module_id,
+    plan=plan,
+    soft_skills_snapshot=soft_skills,
+    moodle_status_snapshot=moodle_snapshot,
+    targeted_soft_skill=plan.get("targeted_soft_skill")
+)
+```
+
+```python Log Generation
+db_manager.log_generation(
+    coder_id=req.coder_id,
+    agent_type="plan_generator",
+    input_payload={
+        "plan_type": req.plan_type,
+        "module_id": req.module_id,
+        "current_week": req.current_week,
+        "struggling_topics": req.struggling_topics
+    },
+    output_payload={"plan_id": plan_id, "status": plan.get("status", "ok")},
+    execution_time_ms=exec_ms,
+    success=plan.get("status") != "fallback"
+)
+```
+</CodeGroup>
+
+## Notes
+
+- Plans are **4 weeks, 5 days per week** (20 total days)
+- Each day has **1 technical activity (45 min)** + **1 soft skill activity (20 min)**
+- Week 4, Day 5 is always a **performance simulation** for the module
+- Previous active plans are automatically deactivated
+- All generation attempts are logged to `ai_generation_log`
+- Fallback plans ensure the system never crashes on AI errors

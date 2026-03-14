@@ -1,0 +1,685 @@
+---
+title: 'Project Structure'
+description: 'Detailed overview of the Kairo repository organization and key files'
+icon: 'folder-tree'
+---
+
+## Repository Overview
+
+The Kairo Learning Platform is organized as a monorepo with clearly separated concerns. Each major component has its own directory with dedicated configuration, dependencies, and documentation.
+
+```
+Learning-Platform/
+├── backend-node/          # Express.js API Gateway
+├── backend-python/        # FastAPI AI Microservice
+├── frontend/              # Vanilla JS + Bootstrap UI
+├── database/              # PostgreSQL schemas and migrations
+├── docs/                  # Project documentation and diagrams
+├── index.html             # Landing page
+├── package.json           # Root package metadata
+└── README.md              # Project overview
+```
+
+<Note>
+Each directory contains its own `README.md` with specific implementation details and internal logic documentation.
+</Note>
+
+## Backend Node (API Gateway)
+
+The Node.js backend serves as the **system orchestrator**, handling authentication, business logic, and database operations.
+
+### Directory Structure
+
+```
+backend-node/
+├── src/
+│   ├── config/
+│   │   ├── database.js          # PostgreSQL pool configuration
+│   │   ├── mongodb.js           # MongoDB connection (secondary storage)
+│   │   ├── passport.js          # OAuth strategies (GitHub, Google)
+│   │   └── supabase.js          # Supabase client initialization
+│   ├── controllers/
+│   │   ├── authControllers.js        # Login, register, OAuth callbacks
+│   │   ├── coderControllers.js       # Coder-specific operations
+│   │   ├── tlControllers.js          # Team Leader operations
+│   │   ├── diagnosticControllers.js  # Onboarding assessments
+│   │   ├── exerciseControllers.js    # Exercise management
+│   │   ├── iaControllers.js          # AI proxy operations
+│   │   ├── profileControllers.js     # User profile CRUD
+│   │   ├── assignmentControllers.js  # Assignment workflows
+│   │   ├── notificationControllers.js # Real-time notifications
+│   │   └── resourceControllers.js    # Learning resource management
+│   ├── models/
+│   │   ├── user.js              # User entity model
+│   │   ├── plan.js              # Learning plan model
+│   │   ├── softSkills.js        # Soft skills assessment model
+│   │   ├── moodleProgress.js    # Academic progress model
+│   │   ├── feedback.js          # TL feedback model
+│   │   └── ProfileMetadata.js   # Extended profile data
+│   ├── routes/
+│   │   ├── authRoutes.js        # /api/auth/* endpoints
+│   │   ├── coderRoutes.js       # /api/coder/* endpoints
+│   │   ├── tlRoutes.js          # /api/tl/* endpoints
+│   │   ├── diagnosticRoutes.js  # /api/diagnostics/* endpoints
+│   │   ├── exerciseRoutes.js    # /api/exercises/* endpoints
+│   │   ├── iaRoutes.js          # /api/ai/* endpoints
+│   │   ├── profileRoutes.js     # /api/profile/* endpoints
+│   │   ├── assignmentRoutes.js  # /api/assignments/* endpoints
+│   │   ├── notificationRoutes.js # /api/notifications/* endpoints
+│   │   └── basicRoutes.js       # Fallback/utility routes
+│   ├── middlewares/
+│   │   └── authMiddlewares.js   # Authentication & authorization guards
+│   ├── services/
+│   │   ├── pythonApiService.js      # HTTP client for Python backend
+│   │   ├── email.service.js         # Nodemailer wrapper
+│   │   └── notificationService.js   # SSE notification manager
+│   ├── utils/
+│   │   ├── helpers.js           # General utility functions
+│   │   ├── validators.js        # Input validation functions
+│   │   └── onboarding-logic.js  # Onboarding flow calculations
+│   └── server.js                # Application entry point
+├── package.json
+└── .env.example
+```
+
+### Key Files
+
+<CardGroup cols={2}>
+  <Card title="server.js" icon="server">
+    **Purpose**: Application bootstrap
+    
+    - Initializes Express app
+    - Configures CORS and session
+    - Registers all route handlers
+    - Starts HTTP server on port 3000
+    - Tests database connections
+  </Card>
+  
+  <Card title="config/passport.js" icon="passport">
+    **Purpose**: OAuth authentication
+    
+    - GitHub OAuth2 strategy
+    - Google OAuth2 strategy
+    - User serialization/deserialization
+    - Profile normalization
+  </Card>
+  
+  <Card title="config/database.js" icon="database">
+    **Purpose**: PostgreSQL connection
+    
+    - Connection pool setup
+    - Health check function
+    - Query error handling
+    - Connection retry logic
+  </Card>
+  
+  <Card title="services/pythonApiService.js" icon="arrows-left-right">
+    **Purpose**: Python backend communication
+    
+    - HTTP client for AI endpoints
+    - Request/response transformation
+    - Error handling and retries
+    - Timeout configuration
+  </Card>
+</CardGroup>
+
+### Environment Configuration
+
+The `.env` file controls all backend-node settings:
+
+- Server configuration (PORT, NODE_ENV)
+- Database credentials (Supabase)
+- Session secrets
+- OAuth credentials (GitHub, Google)
+- SMTP settings (email)
+- Python backend URL
+
+## Backend Python (AI Microservice)
+
+The Python backend serves as the **AI brain**, specializing in local LLM inference and predictive analytics.
+
+### Directory Structure
+
+```
+backend-python/
+├── app/
+│   ├── routers/
+│   │   ├── roadmap.py           # POST /generate-plan
+│   │   ├── cards.py             # POST /generate-focus-cards
+│   │   ├── chat.py              # POST /chat/ask
+│   │   ├── reports.py           # POST /generate-report
+│   │   └── exercises.py         # POST /generate-exercise, /exercise/{id}/submit
+│   ├── services/
+│   │   ├── ia_services.py       # Groq API client and LLM inference
+│   │   ├── prompt_builder.py    # Prompt engineering templates
+│   │   ├── embedding_service.py # Sentence transformers wrapper
+│   │   └── supabase_service.py  # Database queries for AI context
+│   └── models/
+│       ├── plan_request.py      # Pydantic request schemas
+│       └── coder_profile.py     # Coder data models
+├── main.py                      # FastAPI application
+├── requirements.txt
+└── .env.example
+```
+
+### Key Files
+
+<CardGroup cols={2}>
+  <Card title="main.py" icon="python">
+    **Purpose**: FastAPI application
+    
+    - Initializes FastAPI app
+    - Configures CORS middleware
+    - Registers router modules
+    - Lifespan event handlers
+    - Health check endpoint
+  </Card>
+  
+  <Card title="services/ia_services.py" icon="brain">
+    **Purpose**: LLM integration
+    
+    - Groq API client initialization
+    - Model inference (llama-3.3-70b-versatile)
+    - JSON extraction from responses
+    - Fallback error handling
+  </Card>
+  
+  <Card title="services/embedding_service.py" icon="vector-square">
+    **Purpose**: Text embeddings
+    
+    - Loads all-MiniLM-L6-v2 model
+    - Converts text to 384-dim vectors
+    - Normalized embeddings for cosine similarity
+    - Model availability checks
+  </Card>
+  
+  <Card title="services/prompt_builder.py" icon="file-lines">
+    **Purpose**: Prompt engineering
+    
+    - `build_interpretive_prompt()` - For visual/kinesthetic learners
+    - `build_analytical_prompt()` - For analytical learners
+    - Context injection from coder profile
+    - JSON schema enforcement
+  </Card>
+</CardGroup>
+
+### Router Responsibilities
+
+<Accordion title="roadmap.py">
+  **Endpoint**: `POST /generate-plan`
+  
+  Generates personalized 4-week learning plans based on:
+  - Academic performance (Moodle data)
+  - Soft skills assessment
+  - Learning style (VARK, Kolb)
+  - Current risk level
+  
+  Returns 6 focus cards with priority levels (2 high, 2 medium, 2 low).
+</Accordion>
+
+<Accordion title="cards.py">
+  **Endpoint**: `POST /generate-focus-cards`
+  
+  Creates individual focus cards for specific topics:
+  - Daily activities (4 weeks)
+  - Learning resources
+  - Success metrics
+  - Time estimates
+</Accordion>
+
+<Accordion title="chat.py">
+  **Endpoint**: `POST /chat/ask`
+  
+  AI tutor chat interface:
+  - Context-aware responses
+  - Code explanation
+  - Concept clarification
+  - Encouragement and motivation
+</Accordion>
+
+<Accordion title="reports.py">
+  **Endpoint**: `POST /generate-report`
+  
+  TL analytics reports:
+  - Coder progress summaries
+  - Risk identification
+  - Intervention recommendations
+  - Comparative analytics
+</Accordion>
+
+<Accordion title="exercises.py">
+  **Endpoints**: 
+  - `POST /generate-exercise` - Creates practice problems
+  - `POST /exercise/{id}/submit` - Evaluates solutions
+  
+  Features:
+  - Difficulty-adjusted problems
+  - Multi-language support
+  - Automated grading
+  - Feedback generation
+</Accordion>
+
+## Frontend
+
+The frontend is a **Multi-Page Application (MPA)** serving both Coders and Team Leaders with Vanilla JavaScript.
+
+### Directory Structure
+
+```
+frontend/
+├── src/
+│   ├── views/
+│   │   ├── auth/
+│   │   │   ├── login.html              # Login page
+│   │   │   ├── register.html           # Registration page
+│   │   │   └── email-validation.html   # Email verification
+│   │   ├── coder/
+│   │   │   ├── dashboard.html          # Coder home (6 cards)
+│   │   │   ├── profile.html            # Coder profile management
+│   │   │   ├── assignment.html         # Task submission
+│   │   │   ├── IAtrainer.html          # AI chat interface
+│   │   │   └── onboarding.html         # Initial assessment
+│   │   └── tl/
+│   │       ├── dashboard.html          # TL analytics overview
+│   │       ├── profile.html            # TL profile
+│   │       ├── group.html              # Clan management
+│   │       ├── assignment.html         # Assignment creation
+│   │       └── messages.html           # Communication hub
+│   ├── core/
+│   │   ├── auth/
+│   │   │   ├── auth-service.js     # API authentication calls
+│   │   │   ├── auth-ui.js          # Login/register UI logic
+│   │   │   ├── session.js          # Session management
+│   │   │   ├── validation.js       # Form validation
+│   │   │   ├── reports.js          # Error reporting
+│   │   │   └── otp-ui.js           # OTP verification UI
+│   │   ├── utils/
+│   │   │   ├── theme.js            # Dark/light mode toggle
+│   │   │   ├── transition.js       # Page transitions
+│   │   │   ├── i18n.js             # Internationalization
+│   │   │   ├── avatarService.js    # Avatar generation
+│   │   │   └── onboarding-ui.js    # Onboarding flow UI
+│   │   └── notificationsSSE.js     # Server-sent events client
+│   └── services/
+│       └── onboarding-data.js      # Onboarding form data
+└── assets/
+    ├── css/
+    │   ├── global.css              # Shared styles
+    │   ├── auth.css                # Authentication pages
+    │   ├── dashboardCoder.css      # Coder dashboard
+    │   ├── dashboardTL.css         # TL dashboard
+    │   ├── profile_coder.css       # Coder profile
+    │   ├── assignmentCoder.css     # Coder assignments
+    │   ├── assignmentTL.css        # TL assignments
+    │   ├── iaTrainer.css           # AI chat interface
+    │   ├── onboarding.css          # Onboarding flow
+    │   ├── messages.css            # Messaging
+    │   ├── skills_coder.css        # Skills visualization
+    │   └── landing_page.css        # Homepage
+    ├── js/
+    │   ├── dashboardCoder.js       # Coder dashboard logic
+    │   ├── dashboardTL.js          # TL dashboard logic
+    │   ├── profile_coder.js        # Coder profile logic
+    │   ├── profile_tl.js           # TL profile logic
+    │   ├── assignmentCoder.js      # Coder assignment logic
+    │   ├── assignmentTL.js         # TL assignment logic
+    │   ├── iaTrainer.js            # AI chat logic
+    │   ├── group.js                # Clan management logic
+    │   └── tech.js                 # Technology utilities
+    └── img/
+        └── logo.png
+```
+
+### Key Features by Role
+
+<CardGroup cols={2}>
+  <Card title="Coder Experience" icon="user">
+    - Personalized 6-card dashboard
+    - Progress tracking
+    - AI tutor chat
+    - Assignment submissions
+    - Soft skills assessment
+    - Profile customization
+  </Card>
+  
+  <Card title="Team Leader Experience" icon="users">
+    - Multi-coder analytics
+    - Clan-based filtering
+    - Risk alerts dashboard
+    - Message broadcasting
+    - Assignment creation
+    - Performance reports
+  </Card>
+</CardGroup>
+
+## Database
+
+The database layer uses **PostgreSQL hosted on Supabase** with comprehensive schemas and security policies.
+
+### Directory Structure
+
+```
+database/
+├── schema.sql                  # Complete table definitions
+├── rls_policies.sql            # Row-level security policies
+├── migrations/
+│   ├── 001_add_clans_and_priority_and_notifications.sql
+│   ├── 002_add_raw_answers_to_soft_skills.sql
+│   └── 005_create_user_profiles.sql
+├── seeds/
+│   ├── users.sql               # Sample user data
+│   └── README.md               # Seed data documentation
+└── README.md                   # Database guide
+```
+
+### Key Database Files
+
+<CardGroup cols={2}>
+  <Card title="schema.sql" icon="table">
+    **Purpose**: Database schema definition
+    
+    Defines all tables:
+    - User tables (`users`, `soft_skills_assessment`)
+    - Academic tables (`modules`, `topics`, `moodle_progress`)
+    - AI tables (`complementary_plans`, `plan_activities`)
+    - Communication tables (`tl_feedback`, `evidence_submissions`)
+    - Analytics views (`v_coder_dashboard`, `v_coder_risk_analysis`)
+  </Card>
+  
+  <Card title="rls_policies.sql" icon="shield">
+    **Purpose**: Access control
+    
+    Security policies:
+    - Coders see only their data
+    - TLs see all coders in their clan
+    - Admins have full access
+    - Isolated workspaces by role
+  </Card>
+  
+  <Card title="migrations/" icon="code-branch">
+    **Purpose**: Schema versioning
+    
+    Version-controlled changes:
+    - 001: Clan system, priority levels, notifications
+    - 002: Raw answers for assessments
+    - 005: Extended user profiles
+  </Card>
+  
+  <Card title="seeds/" icon="seedling">
+    **Purpose**: Test data
+    
+    Sample data for:
+    - Development testing
+    - Demo environments
+    - Integration tests
+  </Card>
+</CardGroup>
+
+### Database Schema Highlights
+
+<Accordion title="User Management">
+  - `users` - Base user table with role enum (coder, tl, admin)
+  - `clan_id` - Turing, Tesla, McCarthy groupings
+  - OAuth integration fields (github_id, google_id)
+  - Email verification workflow
+</Accordion>
+
+<Accordion title="Learning Plans (6-Card System)">
+  - `complementary_plans` - AI-generated plans
+  - `priority_level` - high (2), medium (2), low (2)
+  - `plan_activities` - Daily tasks for 4 weeks
+  - `activity_progress` - Completion tracking
+</Accordion>
+
+<Accordion title="Notifications">
+  - `tl_feedback` - Messages with `is_read` flag
+  - `is_read = false` triggers red dot indicator
+  - Server-sent events for real-time delivery
+</Accordion>
+
+<Accordion title="Analytics">
+  - `v_coder_dashboard` - Progress summary view
+  - `v_coder_risk_analysis` - Risk calculation view
+  - `ai_reports` - Executive reports table
+  - `ai_generation_log` - AI usage audit
+</Accordion>
+
+## Documentation
+
+The `/docs` directory contains project management and technical documentation.
+
+### Directory Structure
+
+```
+docs/
+├── entregables/
+│   ├── 01_modelo_relacional_diccionario.md
+│   ├── 02_persistencia_progreso.md
+│   ├── 03_diagramas_modelado.md
+│   └── DOCUMENTACION_BASE_DATOS.md
+├── diagramas/
+│   ├── dbdiagram Entidad Relacion.png
+│   └── Diagrama de Componentes.png
+├── referencias/
+│   ├── vark-questionnaire.pdf         # VARK learning styles reference
+│   ├── the-kolb-learning-style-inventory-4-0.pdf
+│   └── ILS.pdf                        # Index of Learning Styles
+├── test-aprendizaje/
+│   ├── schema_softskills.sql
+│   ├── preguntas.json
+│   └── calcular_resultados.py
+├── ARCHITECTURE.md                    # System architecture overview
+├── USER_STORIES.md                    # Product requirements
+├── SPRINTS.md                         # Sprint planning
+├── README.md                          # Docs index
+└── documentacion 11-03.md             # Meeting notes
+```
+
+### Key Documentation Files
+
+<CardGroup cols={2}>
+  <Card title="ARCHITECTURE.md" icon="diagram-project">
+    System architecture documentation:
+    - Microservice design
+    - Data flow diagrams
+    - Technology decisions
+    - Integration patterns
+  </Card>
+  
+  <Card title="USER_STORIES.md" icon="book">
+    Product requirements:
+    - User personas
+    - Feature specifications
+    - Acceptance criteria
+    - Priority rankings
+  </Card>
+  
+  <Card title="SPRINTS.md" icon="calendar">
+    Sprint planning:
+    - Sprint goals
+    - Task breakdowns
+    - Team assignments
+    - Retrospectives
+  </Card>
+  
+  <Card title="diagramas/" icon="sitemap">
+    Visual documentation:
+    - Entity-relationship diagrams
+    - Component architecture
+    - Sequence diagrams
+    - Deployment topology
+  </Card>
+</CardGroup>
+
+## Configuration Files
+
+### Root Level
+
+<Accordion title="package.json (root)">
+  Minimal root package file:
+  ```json
+  {
+    "dependencies": {
+      "mongodb": "^7.1.0",
+      "mongoose": "^9.3.0"
+    }
+  }
+  ```
+  
+  Used for shared MongoDB dependencies.
+</Accordion>
+
+<Accordion title="index.html">
+  Landing page (15,916 bytes):
+  - Project introduction
+  - Feature highlights
+  - Team information
+  - Navigation to dashboard
+</Accordion>
+
+<Accordion title=".gitignore">
+  Excludes from version control:
+  - `.env` files
+  - `node_modules/`
+  - Python virtual environments (`env/`, `venv/`)
+  - `__pycache__/`
+  - IDE configurations
+  - Log files
+</Accordion>
+
+### Backend Node
+
+<Accordion title="backend-node/package.json">
+  Node.js dependencies and scripts:
+  ```json
+  {
+    "scripts": {
+      "start": "node src/server.js",
+      "dev": "nodemon src/server.js",
+      "dev:basic": "set BASIC_BACKEND=true&& nodemon src/server.js"
+    }
+  }
+  ```
+  
+  Development command: `npm run dev`
+</Accordion>
+
+### Backend Python
+
+<Accordion title="backend-python/requirements.txt">
+  Python dependencies (49 packages):
+  - Core: fastapi, uvicorn, pydantic
+  - AI: groq, sentence-transformers, torch
+  - Database: supabase
+  - Utilities: python-dotenv, pdfplumber, fpdf2
+  
+  Installation: `pip install -r requirements.txt`
+</Accordion>
+
+<Accordion title="backend-python/main.py">
+  FastAPI application entry point:
+  - CORS middleware configuration
+  - Router registration
+  - Lifespan event handlers
+  - Health check endpoint
+  
+  Start command: `uvicorn main:app --host 0.0.0.0 --port 8000 --reload`
+</Accordion>
+
+## Development Workflow
+
+### Running the Full Stack
+
+You need **three terminal instances**:
+
+<Steps>
+  <Step title="Terminal 1: Node.js Backend">
+    ```bash
+    cd backend-node
+    npm install
+    npm run dev
+    ```
+    ✓ Verify: `🚀 KAIRO API GATEWAY STARTED SUCCESSFULLY`
+  </Step>
+
+  <Step title="Terminal 2: Python Backend">
+    ```bash
+    cd backend-python
+    python3 -m venv env
+    source env/bin/activate  # Windows: env\Scripts\Activate.ps1
+    pip install -r requirements.txt
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ```
+    ✓ Verify: `Kairo AI Service v2.2 | starting`
+  </Step>
+
+  <Step title="Terminal 3: Frontend">
+    Use VS Code Live Server (port 5500) or:
+    ```bash
+    npx serve -p 5500
+    ```
+  </Step>
+</Steps>
+
+### Health Checks
+
+```bash
+# Node.js Backend
+curl http://localhost:3000/api/health
+
+# Python Backend
+curl http://localhost:8000/health
+
+# Expected responses:
+# Node: {"status": "active", "database": {"connected": true}}
+# Python: {"status": "online", "embeddings": "all-MiniLM-L6-v2"}
+```
+
+## File Naming Conventions
+
+<CardGroup cols={2}>
+  <Card title="JavaScript" icon="js">
+    - **camelCase**: `authService.js`, `onboardingLogic.js`
+    - **Controllers**: `*Controllers.js` (plural)
+    - **Routes**: `*Routes.js`
+    - **Middleware**: `*Middlewares.js`
+  </Card>
+  
+  <Card title="Python" icon="python">
+    - **snake_case**: `ia_services.py`, `prompt_builder.py`
+    - **Routers**: `*.py` in `routers/`
+    - **Services**: `*_service.py`
+    - **Models**: `*_request.py`, `*_profile.py`
+  </Card>
+  
+  <Card title="HTML/CSS" icon="file-code">
+    - **kebab-case**: `email-validation.html`
+    - **Component CSS**: Match component name
+    - **Global**: `global.css`
+  </Card>
+  
+  <Card title="SQL" icon="database">
+    - **snake_case**: `schema.sql`, `rls_policies.sql`
+    - **Migrations**: `###_description.sql` (numbered)
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Start Contributing" icon="code-pull-request" href="/development/contributing">
+    Learn how to contribute to Kairo
+  </Card>
+  
+  <Card title="Tech Stack Details" icon="layer-group" href="/development/tech-stack">
+    Deep dive into technologies used
+  </Card>
+  
+  <Card title="API Reference" icon="book" href="/api/overview">
+    Explore API endpoints
+  </Card>
+  
+  <Card title="Database Guide" icon="table" href="/deployment/database">
+    Understand the database schema
+  </Card>
+</CardGroup>

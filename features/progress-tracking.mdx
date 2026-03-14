@@ -1,0 +1,536 @@
+---
+title: Progress Tracking
+description: Activity completion tracking, evidence submission, Team Leader feedback, and weekly progress monitoring
+icon: 'chart-line'
+---
+
+Kairo provides comprehensive progress tracking at both the activity and plan levels, enabling students to monitor their learning journey and Team Leaders to provide targeted feedback.
+
+## Activity Progress Tracking
+
+Each learning plan consists of **20 days of activities** (4 weeks × 5 days). Students track completion for every activity, and the system maintains a complete audit trail.
+
+### Database Schema
+
+```sql
+-- From database/schema.sql:222-242
+CREATE TABLE activity_progress (
+  id SERIAL PRIMARY KEY,
+  activity_id INT NOT NULL,
+  coder_id INT NOT NULL,
+  completed BOOLEAN DEFAULT FALSE,
+  reflection_text TEXT,
+  time_spent_minutes INT,
+  completed_at TIMESTAMP NULL,
+  UNIQUE (activity_id, coder_id),
+  FOREIGN KEY (activity_id) REFERENCES plan_activities(id) ON DELETE CASCADE,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_progress_activity ON activity_progress(activity_id);
+CREATE INDEX idx_progress_coder ON activity_progress(coder_id);
+CREATE INDEX idx_progress_completed ON activity_progress(completed);
+```
+
+### Marking Activities as Complete
+
+Students complete activities through a simple API endpoint:
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:288-318
+export async function updateActivityProgress(req, res) {
+  const { id } = req.params;
+  const { reflectionText, timeSpent } = req.body;
+  const userId = req.session.userId;
+  
+  try {
+    const result = await query(`
+      INSERT INTO activity_progress
+        (activity_id, coder_id, completed, reflection_text, time_spent_minutes, completed_at)
+      VALUES ($1, $2, true, $3, $4, NOW())
+      ON CONFLICT (activity_id, coder_id)
+      DO UPDATE SET
+        reflection_text    = EXCLUDED.reflection_text,
+        time_spent_minutes = EXCLUDED.time_spent_minutes,
+        completed_at       = NOW()
+      RETURNING *
+    `, [id, userId, reflectionText, timeSpent]);
+    
+    res.json({ success: true, data: result.rows[0] });
+  } catch (error) {
+    console.error('[Activity Progress Error]:', error);
+    res.status(500).json({ error: 'Failed to update activity progress' });
+  }
+}
+```
+
+<Info>
+The `ON CONFLICT` clause allows students to **update their reflection or time spent** even after initially marking an activity as complete.
+</Info>
+
+### Reflection and Time Tracking
+
+Each completed activity captures:
+
+- **Completion status**: Boolean flag
+- **Reflection text**: Student's written reflection on what they learned
+- **Time spent**: Actual minutes spent (vs. estimated duration)
+- **Completion timestamp**: When the activity was finished
+
+```json
+{
+  "activity_id": 42,
+  "coder_id": 15,
+  "completed": true,
+  "reflection_text": "Aprendí cómo funcionan los JOINs internos. La práctica con 3 tablas me ayudó a visualizar las relaciones.",
+  "time_spent_minutes": 52,
+  "completed_at": "2026-03-14T15:30:00Z"
+}
+```
+
+## Evidence Submission System
+
+For certain activities, students can submit evidence of completion:
+
+```sql
+-- From database/schema.sql:245-262
+CREATE TABLE evidence_submissions (
+  id SERIAL PRIMARY KEY,
+  activity_id INT NOT NULL,
+  coder_id INT NOT NULL,
+  file_url TEXT,
+  link_url TEXT,
+  description TEXT,
+  submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (activity_id) REFERENCES plan_activities(id) ON DELETE CASCADE,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_evidence_activity ON evidence_submissions(activity_id);
+CREATE INDEX idx_evidence_coder ON evidence_submissions(coder_id);
+```
+
+### Evidence Types
+
+Students can submit evidence in multiple formats:
+
+<CardGroup cols={3}>
+  <Card title="File Uploads" icon="file-arrow-up">
+    Screenshots, PDFs, code files stored in cloud storage with `file_url`.
+  </Card>
+  <Card title="External Links" icon="link">
+    GitHub repos, CodePen demos, deployed projects via `link_url`.
+  </Card>
+  <Card title="Written Descriptions" icon="file-lines">
+    Textual explanation of what was accomplished in the `description` field.
+  </Card>
+</CardGroup>
+
+<Tip>
+Evidence submissions are **optional** but highly encouraged for activities involving code projects, exercises, or deliverables.
+</Tip>
+
+## Team Leader Feedback on Submissions
+
+Team Leaders can review evidence and provide feedback:
+
+```sql
+-- From database/schema.sql:265-290
+CREATE TABLE tl_feedback (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL,
+  tl_id INT NOT NULL,
+  plan_id INT,
+  feedback_text TEXT NOT NULL,
+  feedback_type feedback_type_enum,  -- 'weekly', 'activity', 'general'
+  is_read BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (tl_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (plan_id) REFERENCES complementary_plans(id) ON DELETE SET NULL
+);
+
+CREATE INDEX idx_feedback_coder_unread ON tl_feedback(coder_id, is_read);
+```
+
+### Feedback Types
+
+```sql
+CREATE TYPE feedback_type_enum AS ENUM ('weekly', 'activity', 'general');
+```
+
+- **weekly**: General progress review for the entire week
+- **activity**: Specific feedback on a submitted activity or evidence
+- **general**: Ad-hoc messages, encouragement, or guidance
+
+### Submitting Feedback
+
+```javascript
+// From backend-node/src/controllers/tlControllers.js:171-211
+export async function submitFeedback(req, res) {
+  const { coderId, feedbackText, feedbackType } = req.body;
+  const tlId = req.session.userId;
+  
+  const result = await query(`
+    INSERT INTO tl_feedback (coder_id, tl_id, feedback_text, feedback_type, created_at)
+    VALUES ($1, $2, $3, $4, NOW())
+    RETURNING *
+  `, [coderId, tlId, sanitizeInput(feedbackText), sanitizeInput(feedbackType)]);
+  
+  // Get TL name for notification
+  const tlResult = await query('SELECT full_name FROM users WHERE id = $1', [tlId]);
+  const tlName = tlResult.rows[0]?.full_name || 'Tu TL';
+  
+  // Dispatch real-time notification to the student
+  await notifyUser(
+    coderId,
+    'Nuevo Feedback Requerido',
+    `${tlName} te ha dejado un feedback: "${feedbackText.substring(0, 50)}..."`,
+    'feedback',
+    result.rows[0].id
+  );
+  
+  res.status(201).json({
+    success: true,
+    message: 'Feedback registered',
+    data: result.rows[0]
+  });
+}
+```
+
+### Notification System
+
+When TL submits feedback:
+
+1. **Feedback is saved** to the database
+2. **Real-time notification** is sent to the student
+3. **Red dot indicator** appears on student's notification bell
+4. **Notification persists** until student marks it as read
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:513-551
+export async function markFeedbackRead(req, res) {
+  const { id } = req.params;
+  const userId = req.session.userId;
+  
+  // 1. Update feedback status
+  const result = await query(`
+    UPDATE tl_feedback
+    SET is_read = true, read_at = NOW()
+    WHERE id = $1 AND coder_id = $2
+    RETURNING *
+  `, [id, userId]);
+  
+  // 2. Notify TL that student read the feedback
+  const coder = await query('SELECT full_name FROM users WHERE id = $1', [userId]);
+  const coderName = coder.rows[0]?.full_name || 'Un Coder';
+  
+  await notifyUser(
+    feedback.tl_id,
+    'Feedback Leído',
+    `${coderName} ha leído tu feedback: "${feedback.feedback_text.substring(0, 40)}..."`,
+    'feedback_read',
+    feedback.id
+  );
+  
+  res.json({ success: true, message: 'Feedback marked as read' });
+}
+```
+
+<Note>
+When a student reads feedback, the TL receives a **confirmation notification** so they know the message was received.
+</Note>
+
+## Weekly Progress Monitoring
+
+The platform tracks progress at multiple time horizons:
+
+### Daily Progress
+
+Students can view their completion status for the current day:
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:346-355
+// Determine current day based on completed_days
+const completedDays = row.completed_days || {};
+const completedCount = Object.keys(completedDays).length;
+
+// First incomplete day between 1 and 20
+let currentDay = 1;
+for (let d = 1; d <= 20; d++) {
+  if (!completedDays[String(d)]) {
+    currentDay = d;
+    break;
+  }
+}
+```
+
+### Weekly Progress
+
+The system groups activities by week and calculates completion percentages:
+
+```sql
+-- From database/schema.sql:361-386
+CREATE VIEW v_coder_dashboard AS
+SELECT 
+  u.id,
+  u.full_name,
+  COUNT(DISTINCT pa.id) AS total_activities,
+  SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END) AS completed_activities,
+  ROUND((SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END)::NUMERIC / 
+         NULLIF(COUNT(DISTINCT pa.id), 0)) * 100, 2) AS completion_percentage
+FROM users u
+LEFT JOIN complementary_plans cp ON u.id = cp.coder_id AND cp.is_active = TRUE
+LEFT JOIN plan_activities pa ON cp.id = pa.plan_id
+LEFT JOIN activity_progress ap ON pa.id = ap.activity_id AND ap.coder_id = u.id
+WHERE u.role = 'coder'
+GROUP BY u.id, u.full_name;
+```
+
+### Plan-Level Progress
+
+Each learning plan tracks completion in a dedicated JSONB field:
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:383-442
+export async function completeDay(req, res) {
+  const userId = req.session.userId;
+  const planId = parseInt(req.params.planId);
+  const dayNum = parseInt(req.params.day);
+  
+  if (!dayNum || dayNum < 1 || dayNum > 20) {
+    return res.status(400).json({ error: 'Día inválido. Debe ser entre 1 y 20.' });
+  }
+  
+  // Get current completed_days JSON
+  const check = await query(`
+    SELECT id, completed_days
+    FROM complementary_plans
+    WHERE id = $1 AND coder_id = $2 AND is_active = true
+  `, [planId, userId]);
+  
+  if (check.rows.length === 0) {
+    return res.status(404).json({ error: 'Plan no encontrado o inactivo.' });
+  }
+  
+  const current = check.rows[0].completed_days || {};
+  current[String(dayNum)] = { completedAt: new Date().toISOString() };
+  
+  await query(`
+    UPDATE complementary_plans
+    SET completed_days = $1::jsonb
+    WHERE id = $2
+  `, [JSON.stringify(current), planId]);
+  
+  const completedCount = Object.keys(current).length;
+  
+  // Find next incomplete day
+  let nextDay = null;
+  for (let d = dayNum + 1; d <= 20; d++) {
+    if (!current[String(d)]) {
+      nextDay = d;
+      break;
+    }
+  }
+  
+  res.json({
+    success: true,
+    completedDays: current,
+    completedCount,
+    nextDay,
+    isComplete: completedCount >= 20
+  });
+}
+```
+
+<Info>
+The `completed_days` JSONB field stores a timestamp for each completed day, enabling detailed completion history analysis.
+</Info>
+
+## Activity Completion Status
+
+Activities have distinct completion states:
+
+### Not Started
+
+- No entry in `activity_progress` table
+- Shows as blank or "Pending" in UI
+- Counts toward total activities but not completed
+
+### In Progress
+
+- Entry exists with `completed = false`
+- Student has opened/viewed the activity
+- May have partial reflection or time tracking
+
+### Completed
+
+- Entry exists with `completed = true`
+- Has `completed_at` timestamp
+- May include reflection text and time spent
+- Counts toward completion percentage
+
+### Completed with Evidence
+
+- Completed activity with associated entry in `evidence_submissions`
+- Shows special indicator in UI
+- Ready for TL review
+
+## Progress Visualization
+
+The dashboard displays progress through multiple visualizations:
+
+### Completion Percentage Ring
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:375-377
+completion_percentage: 
+  ROUND((SUM(CASE WHEN ap.completed = TRUE THEN 1 ELSE 0 END)::NUMERIC / 
+         NULLIF(COUNT(DISTINCT pa.id), 0)) * 100, 2)
+```
+
+Displays:
+- Overall plan completion as a percentage (0-100%)
+- Completed activities / Total activities ratio
+- Visual ring chart with color coding:
+  - 0-30%: Red (at risk)
+  - 30-70%: Yellow (progressing)
+  - 70-100%: Green (on track)
+
+### Weekly Timeline
+
+A 4-week calendar view showing:
+- Days completed (green checkmarks)
+- Current day (highlighted)
+- Future days (grayed out)
+- Skipped days (orange warning)
+
+### Activity List
+
+Each activity shows:
+- Title and description
+- Estimated vs. actual time
+- Completion status icon
+- Evidence submission badge (if applicable)
+- TL feedback count
+
+## Fetching Active Plan Progress
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:320-377
+export async function getActivePlan(req, res) {
+  const userId = req.session.userId;
+  
+  const result = await query(`
+    SELECT
+      id, coder_id, module_id, plan_content,
+      soft_skills_snapshot, moodle_status_snapshot,
+      targeted_soft_skill, is_active, generated_at,
+      COALESCE(completed_days, '{}'::jsonb) AS completed_days
+    FROM complementary_plans
+    WHERE coder_id = $1 AND is_active = true
+    ORDER BY generated_at DESC
+    LIMIT 1
+  `, [userId]);
+  
+  if (result.rows.length === 0) {
+    return res.json({ hasPlan: false, plan: null });
+  }
+  
+  const row = result.rows[0];
+  const completedDays = row.completed_days || {};
+  const completedCount = Object.keys(completedDays).length;
+  
+  // First incomplete day
+  let currentDay = 1;
+  for (let d = 1; d <= 20; d++) {
+    if (!completedDays[String(d)]) {
+      currentDay = d;
+      break;
+    }
+  }
+  
+  res.json({
+    hasPlan: true,
+    plan: {
+      id: row.id,
+      moduleId: row.module_id,
+      planContent: row.plan_content,
+      targetedSoftSkill: row.targeted_soft_skill,
+      generatedAt: row.generated_at,
+      completedDays,
+      currentDay,
+      completedCount,
+      isComplete: completedCount >= 20
+    }
+  });
+}
+```
+
+## Progress Analytics for TLs
+
+Team Leaders can view aggregate progress metrics:
+
+### Clan Completion Average
+
+```sql
+SELECT 
+  AVG(completion_percentage) AS clan_avg_completion
+FROM v_coder_dashboard
+WHERE clan_id = 'Turing';
+```
+
+### At-Risk Students by Completion Rate
+
+```sql
+SELECT 
+  u.full_name,
+  v.completion_percentage,
+  v.total_activities,
+  v.completed_activities
+FROM v_coder_dashboard v
+JOIN users u ON u.id = v.id
+WHERE v.completion_percentage < 30
+ORDER BY v.completion_percentage ASC;
+```
+
+### Average Time Spent per Activity
+
+```sql
+SELECT 
+  AVG(ap.time_spent_minutes) AS avg_time,
+  pa.activity_type
+FROM activity_progress ap
+JOIN plan_activities pa ON pa.id = ap.activity_id
+WHERE ap.completed = TRUE
+GROUP BY pa.activity_type;
+```
+
+## Reflection Quality Tracking
+
+The platform encourages meaningful reflection:
+
+<CardGroup cols={2}>
+  <Card title="Character Count" icon="text-width">
+    Minimum 50 characters required for reflection submission.
+  </Card>
+  <Card title="Reflection Prompts" icon="message-question">
+    Each activity includes a specific prompt: "¿Qué aprendiste? ¿Qué te costó más?"
+  </Card>
+</CardGroup>
+
+<Tip>
+**Good reflection example:**
+"Aprendí cómo usar INNER JOIN para combinar dos tablas. Al principio confundí las claves foráneas, pero al dibujar el diagrama ER entendí la relación. El ejercicio con 3 tablas me costó más, pero las pistas me ayudaron."
+</Tip>
+
+## Related Features
+
+<CardGroup cols={2}>
+  <Card title="AI Learning Plans" href="/features/ai-learning-plans" icon="brain-circuit">
+    How personalized plans are structured with 20 days of activities
+  </Card>
+  <Card title="Risk Detection" href="/features/risk-detection" icon="triangle-exclamation">
+    How low completion rates trigger automated risk alerts
+  </Card>
+</CardGroup>

@@ -1,0 +1,582 @@
+---
+title: 'Configuration Reference'
+description: 'Complete environment variable reference for Kairo Learning Platform'
+icon: 'sliders'
+---
+
+The Kairo Learning Platform uses environment variables to configure both backend services. This page provides a comprehensive reference for all configuration options.
+
+<Warning>
+**Security Notice:** Environment files contain sensitive credentials and API keys. Never commit `.env` files to version control or share them publicly.
+</Warning>
+
+---
+
+## Node.js Backend Configuration
+
+The Node.js backend (`backend-node`) serves as the API Gateway and handles business logic, authentication, and database operations.
+
+### Environment File Location
+
+```
+backend-node/.env
+```
+
+### Complete Configuration Template
+
+```env
+# SERVER CONFIGURATION
+PORT=3000
+NODE_ENV=development
+
+# SECURITY & SESSIONS
+SESSION_SECRET=your_session_secret
+
+# DATABASE (POSTGRESQL - SUPABASE)
+DB_HOST=your_host
+DB_PORT=5432
+DB_NAME=your_name
+DB_USER=postgres.your_user
+DB_PASSWORD=your_password
+DATABASE_URL=your_database_url
+
+# SUPABASE CONFIG
+SUPABASE_URL=your_supabase_url
+SUPABASE_ANON_KEY=your_anon_key
+
+# FRONTEND CONNECTION
+FRONTEND_URL=http://127.0.0.1:5500/frontend
+
+# PYTHON CONNECTION
+PYTHON_API_URL=http://localhost:8000
+
+# SOCIAL AUTH - GITHUB
+GITHUB_CLIENT_ID=your_client
+GITHUB_CLIENT_SECRET=your_client_secret
+
+# SOCIAL AUTH - GOOGLE
+GOOGLE_CLIENT_ID=your_client
+GOOGLE_CLIENT_SECRET=your_client_secret
+
+# AUTHENTICATION SMTP
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=your_email
+SMTP_PASS=your_app_password
+SMTP_FROM="Kairo <your_email>"
+
+# API KEY AI
+RIWI_IA_KEY=your_ia_key
+```
+
+### Variable Reference
+
+#### Server Configuration
+
+<ResponseField name="PORT" type="number" default="3000">
+  The port number where the Node.js server will listen for incoming requests.
+  
+  **Example:** `3000`
+</ResponseField>
+
+<ResponseField name="NODE_ENV" type="string" default="development">
+  The environment mode for the application. Affects logging verbosity and error handling.
+  
+  **Valid values:** `development`, `production`, `test`
+  
+  **Example:** `development`
+</ResponseField>
+
+#### Security & Sessions
+
+<ResponseField name="SESSION_SECRET" type="string" required>
+  Secret key used to sign session cookies. Should be a long, random string.
+  
+  <Warning>
+  Use a cryptographically secure random string in production. Never use default or simple values.
+  </Warning>
+  
+  **Example:** `your_session_secret_here_use_random_string`
+  
+  **Generate a secure secret:**
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+  ```
+</ResponseField>
+
+#### Database Configuration (PostgreSQL - Supabase)
+
+The application supports two connection methods: individual parameters or a connection URL.
+
+<ResponseField name="DATABASE_URL" type="string">
+  Complete PostgreSQL connection string. If provided, individual `DB_*` variables are ignored.
+  
+  **Format:** `postgresql://[user]:[password]@[host]:[port]/[database]`
+  
+  **Example:** `postgresql://postgres.abcdefg:password@aws-1-us-east-1.pooler.supabase.com:5432/postgres`
+</ResponseField>
+
+<ResponseField name="DB_HOST" type="string" required>
+  PostgreSQL server hostname. For Supabase, use the pooler endpoint.
+  
+  **Example:** `aws-1-us-east-1.pooler.supabase.com`
+</ResponseField>
+
+<ResponseField name="DB_PORT" type="number" default="5432">
+  PostgreSQL server port.
+  
+  **Example:** `5432`
+</ResponseField>
+
+<ResponseField name="DB_NAME" type="string" required>
+  Database name to connect to.
+  
+  **Example:** `postgres`
+</ResponseField>
+
+<ResponseField name="DB_USER" type="string" required>
+  Database username. For Supabase, format as `postgres.[project_ref]`.
+  
+  **Example:** `postgres.abcdefghijklmnop`
+</ResponseField>
+
+<ResponseField name="DB_PASSWORD" type="string" required>
+  Database password.
+  
+  <Warning>
+  Store this securely and never commit to version control.
+  </Warning>
+</ResponseField>
+
+<ResponseField name="DB_SSL" type="boolean" default="true">
+  Enable SSL for database connections. Set to `false` for local PostgreSQL.
+  
+  **Example:** `false` (for local), omit or `true` (for Supabase)
+</ResponseField>
+
+#### Supabase Configuration
+
+<ResponseField name="SUPABASE_URL" type="string" required>
+  Your Supabase project URL.
+  
+  **Format:** `https://[project-ref].supabase.co`
+  
+  **Example:** `https://ecmruftbjyroyzacujnb.supabase.co`
+  
+  **Where to find:** Supabase Dashboard → Project Settings → API → Project URL
+</ResponseField>
+
+<ResponseField name="SUPABASE_ANON_KEY" type="string" required>
+  Supabase anonymous key (public key) for client-side operations.
+  
+  **Where to find:** Supabase Dashboard → Project Settings → API → Project API keys → `anon` `public`
+  
+  <Info>
+  The anon key is safe to use in client-side code. It respects Row Level Security (RLS) policies.
+  </Info>
+</ResponseField>
+
+<ResponseField name="SUPABASE_SERVICE_KEY" type="string">
+  Supabase service role key for admin operations that bypass RLS.
+  
+  <Warning>
+  **Never expose the service key in client-side code.** It has full database access and bypasses all RLS policies.
+  </Warning>
+  
+  **Where to find:** Supabase Dashboard → Project Settings → API → Project API keys → `service_role` `secret`
+  
+  **Note:** Used primarily in the Python backend (`backend-python/.env`)
+</ResponseField>
+
+#### Service URLs
+
+<ResponseField name="FRONTEND_URL" type="string" required>
+  URL where the frontend application is hosted. Used for CORS configuration.
+  
+  **Development:** `http://127.0.0.1:5500/frontend`
+  
+  **Production:** `https://your-domain.com`
+</ResponseField>
+
+<ResponseField name="PYTHON_API_URL" type="string" required>
+  URL where the Python AI microservice is running.
+  
+  **Development:** `http://localhost:8000`
+  
+  **Production:** `https://your-python-api.com`
+</ResponseField>
+
+#### Social Authentication - GitHub
+
+<ResponseField name="GITHUB_CLIENT_ID" type="string">
+  GitHub OAuth application client ID.
+  
+  **How to obtain:**
+  1. Go to GitHub Settings → Developer settings → OAuth Apps
+  2. Create a new OAuth App
+  3. Set Authorization callback URL to `http://localhost:3000/auth/github/callback`
+  4. Copy the Client ID
+</ResponseField>
+
+<ResponseField name="GITHUB_CLIENT_SECRET" type="string">
+  GitHub OAuth application client secret.
+  
+  <Warning>
+  Keep this secret secure. Never commit to version control.
+  </Warning>
+</ResponseField>
+
+#### Social Authentication - Google
+
+<ResponseField name="GOOGLE_CLIENT_ID" type="string">
+  Google OAuth 2.0 client ID.
+  
+  **How to obtain:**
+  1. Go to [Google Cloud Console](https://console.cloud.google.com)
+  2. Create a new project or select existing
+  3. Enable Google+ API
+  4. Create OAuth 2.0 credentials
+  5. Add authorized redirect URI: `http://localhost:3000/auth/google/callback`
+  6. Copy the Client ID
+</ResponseField>
+
+<ResponseField name="GOOGLE_CLIENT_SECRET" type="string">
+  Google OAuth 2.0 client secret.
+  
+  <Warning>
+  Keep this secret secure. Never commit to version control.
+  </Warning>
+</ResponseField>
+
+#### Email Configuration (SMTP)
+
+Used for sending authentication emails, password resets, and notifications.
+
+<ResponseField name="SMTP_HOST" type="string" default="smtp.gmail.com">
+  SMTP server hostname.
+  
+  **Common providers:**
+  - Gmail: `smtp.gmail.com`
+  - SendGrid: `smtp.sendgrid.net`
+  - AWS SES: `email-smtp.[region].amazonaws.com`
+</ResponseField>
+
+<ResponseField name="SMTP_PORT" type="number" default="465">
+  SMTP server port.
+  
+  **Common ports:**
+  - `465` for SSL/TLS
+  - `587` for STARTTLS
+  - `25` for unencrypted (not recommended)
+</ResponseField>
+
+<ResponseField name="SMTP_SECURE" type="boolean" default="true">
+  Use SSL/TLS for SMTP connection.
+  
+  **Example:** `true` for port 465, `false` for port 587
+</ResponseField>
+
+<ResponseField name="SMTP_USER" type="string" required>
+  SMTP authentication username (usually your email address).
+  
+  **Example:** `your-email@gmail.com`
+</ResponseField>
+
+<ResponseField name="SMTP_PASS" type="string" required>
+  SMTP authentication password.
+  
+  <Warning>
+  **For Gmail:** Use an [App Password](https://support.google.com/accounts/answer/185833), not your regular password.
+  </Warning>
+  
+  **How to create Gmail App Password:**
+  1. Enable 2-Step Verification on your Google account
+  2. Go to Google Account → Security → 2-Step Verification → App passwords
+  3. Generate a new app password
+  4. Use the 16-character password
+</ResponseField>
+
+<ResponseField name="SMTP_FROM" type="string" required>
+  The "From" address for outgoing emails.
+  
+  **Format:** `"Display Name <email@domain.com>"`
+  
+  **Example:** `"Kairo <noreply@kairo.com>"`
+</ResponseField>
+
+#### AI Configuration
+
+<ResponseField name="RIWI_IA_KEY" type="string">
+  API key for AI services (if using a custom AI integration in Node.js).
+  
+  <Info>
+  The primary AI configuration is in the Python backend. This key is for Node.js-specific AI integrations if needed.
+  </Info>
+</ResponseField>
+
+---
+
+## Python Backend Configuration
+
+The Python backend (`backend-python`) serves as the AI microservice, handling LLM inference, embeddings, and personalized learning plan generation.
+
+### Environment File Location
+
+```
+backend-python/.env
+```
+
+### Complete Configuration Template
+
+```env
+# PYTHON CONFIGURATION
+PORT=8000
+ENV=development
+
+# OPENAI
+OPENAI_API_KEY=your_api_key
+
+# MODEL IA
+MODEL_NAME=llama-3.3-70b-versatile
+
+# SUPABASE CONFIG
+SUPABASE_URL=your_supabase_url
+SUPABASE_SERVICE_KEY=your_service_key
+
+# BACKEND NODE PORT
+NODE_URL=http://localhost:3000
+
+# FRONTEND PORT
+FRONTEND_URL=http://localhost:5500
+```
+
+### Variable Reference
+
+#### Server Configuration
+
+<ResponseField name="PORT" type="number" default="8000">
+  The port number where the Python FastAPI server will listen.
+  
+  **Example:** `8000`
+</ResponseField>
+
+<ResponseField name="ENV" type="string" default="development">
+  Environment mode for the application.
+  
+  **Valid values:** `development`, `production`
+  
+  **Example:** `development`
+</ResponseField>
+
+#### AI/LLM Configuration
+
+<ResponseField name="OPENAI_API_KEY" type="string" required>
+  API key for accessing LLM services. Despite the name, this is used for Groq API access.
+  
+  <Warning>
+  **Critical:** This key is required for AI functionality. Without it, learning plan generation will fail.
+  </Warning>
+  
+  **How to obtain:**
+  1. Sign up at [Groq Console](https://console.groq.com)
+  2. Navigate to API Keys section
+  3. Create a new API key
+  4. Copy and paste into this variable
+  
+  **Example:** `gsk_abc123def456...`
+</ResponseField>
+
+<ResponseField name="MODEL_NAME" type="string" default="llama-3.3-70b-versatile">
+  The LLM model to use for AI operations.
+  
+  **Supported Groq models:**
+  - `llama-3.3-70b-versatile` (recommended - fast and capable)
+  - `mixtral-8x7b-32768` (good for long contexts)
+  - `gemma-7b-it` (smaller, faster)
+  
+  **Example:** `llama-3.3-70b-versatile`
+  
+  <Info>
+  The model affects the quality and speed of AI-generated learning plans. The default model (Llama 3.3 70B) provides excellent results.
+  </Info>
+</ResponseField>
+
+#### Supabase Configuration
+
+<ResponseField name="SUPABASE_URL" type="string" required>
+  Your Supabase project URL. Must match the URL in Node.js backend.
+  
+  **Example:** `https://ecmruftbjyroyzacujnb.supabase.co`
+</ResponseField>
+
+<ResponseField name="SUPABASE_SERVICE_KEY" type="string" required>
+  Supabase service role key for admin operations.
+  
+  <Warning>
+  **Security Critical:** The service key bypasses all Row Level Security (RLS) policies. Never expose it in client code or commit to version control.
+  </Warning>
+  
+  **Where to find:** Supabase Dashboard → Project Settings → API → Project API keys → `service_role` `secret`
+  
+  **Used for:** Creating AI-generated learning plans, accessing all user data for report generation
+</ResponseField>
+
+#### Service URLs
+
+<ResponseField name="NODE_URL" type="string" required>
+  URL where the Node.js backend is running. Used for inter-service communication.
+  
+  **Development:** `http://localhost:3000`
+  
+  **Production:** `https://your-node-api.com`
+</ResponseField>
+
+<ResponseField name="FRONTEND_URL" type="string" required>
+  URL where the frontend is hosted. Used for CORS configuration.
+  
+  **Development:** `http://localhost:5500`
+  
+  **Production:** `https://your-domain.com`
+</ResponseField>
+
+---
+
+## Environment-Specific Configurations
+
+### Development Environment
+
+For local development, use these settings:
+
+```env
+# Node.js Backend
+NODE_ENV=development
+FRONTEND_URL=http://127.0.0.1:5500/frontend
+PYTHON_API_URL=http://localhost:8000
+
+# Python Backend  
+ENV=development
+NODE_URL=http://localhost:3000
+FRONTEND_URL=http://localhost:5500
+```
+
+### Production Environment
+
+<Warning>
+**Production Checklist:**
+- Set `NODE_ENV=production` and `ENV=production`
+- Use HTTPS URLs for all service endpoints
+- Generate strong random values for `SESSION_SECRET`
+- Restrict CORS to specific domains (no wildcards)
+- Enable database connection pooling
+- Use production-tier Supabase project
+- Set up proper monitoring and logging
+- Use environment-specific API keys
+</Warning>
+
+```env
+# Node.js Backend
+NODE_ENV=production
+FRONTEND_URL=https://app.yourdomain.com
+PYTHON_API_URL=https://ai.yourdomain.com
+
+# Python Backend
+ENV=production  
+NODE_URL=https://api.yourdomain.com
+FRONTEND_URL=https://app.yourdomain.com
+```
+
+---
+
+## Configuration Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Secret Management" icon="key">
+    - Never commit `.env` files to version control
+    - Add `.env` to `.gitignore`
+    - Use different keys for dev/staging/prod
+    - Rotate secrets periodically
+  </Card>
+  
+  <Card title="Environment Variables" icon="code">
+    - Use descriptive variable names
+    - Provide sensible defaults where appropriate
+    - Document all variables
+    - Validate required variables on startup
+  </Card>
+  
+  <Card title="Security" icon="shield">
+    - Use strong, random secrets
+    - Enable SSL/TLS in production
+    - Restrict CORS origins
+    - Use service-specific API keys
+  </Card>
+  
+  <Card title="Monitoring" icon="chart-line">
+    - Log configuration errors
+    - Monitor API key usage
+    - Set up alerts for failures
+    - Track environment-specific metrics
+  </Card>
+</CardGroup>
+
+---
+
+## Validation and Testing
+
+### Verify Node.js Configuration
+
+The Node.js backend validates database connectivity on startup:
+
+```bash
+cd backend-node
+npm run dev
+```
+
+**Expected output:**
+```
+------------------------------------------------------------
+✅ DATABASE HANDSHAKE SUCCESSFUL
+------------------------------------------------------------
+   Instance : postgres
+   User     : postgres.your_project
+   Version  : PostgreSQL
+------------------------------------------------------------
+```
+
+See `backend-node/src/config/database.js:99-157` for the validation logic.
+
+### Verify Python Configuration
+
+The Python backend logs configuration on startup:
+
+```bash
+cd backend-python
+uvicorn main:app --reload
+```
+
+**Expected output:**
+```
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Kairo AI Service v2.2  |  starting
+  LLM model  : llama-3.3-70b-versatile
+  Embeddings : ✓ all-MiniLM-L6-v2 (384d)
+  Env        : development
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+See `backend-python/main.py:38-47` for the startup logging.
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Setup Guide" icon="rocket" href="/deployment/setup">
+    Return to the deployment setup guide
+  </Card>
+  
+  <Card title="Database Schema" icon="database" href="/deployment/database">
+    Learn about the database structure and tables
+  </Card>
+</CardGroup>

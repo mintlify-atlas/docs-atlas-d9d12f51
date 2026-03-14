@@ -1,0 +1,499 @@
+---
+title: 'Notifications API'
+description: 'Real-time notification system with Server-Sent Events (SSE) and REST endpoints'
+---
+
+## Overview
+
+The Notifications API provides real-time push notifications using Server-Sent Events (SSE) combined with traditional REST endpoints for notification management. The system supports multiple notification types:
+
+- **assignment**: New TL-assigned activities
+- **feedback**: TL feedback on coder work
+- **feedback_read**: Notification to TL when coder reads feedback
+- **system**: System-generated notifications
+- **plan**: Learning plan updates
+- **risk**: Risk flag alerts
+
+Notifications are delivered instantly via SSE to connected clients and persisted in the database for later retrieval.
+
+## Real-Time Notifications (SSE)
+
+### Establish SSE Connection
+
+<RequestExample>
+```javascript EventSource
+const eventSource = new EventSource('/api/notifications/stream', {
+  withCredentials: true
+});
+
+eventSource.onmessage = (event) => {
+  const payload = JSON.parse(event.data);
+  
+  if (payload.type === 'NEW_NOTIFICATION') {
+    console.log('New notification:', payload.data);
+    // Update UI with new notification
+  }
+};
+
+eventSource.onerror = (error) => {
+  console.error('SSE connection error:', error);
+};
+```
+
+```bash cURL
+curl -N https://api.kairo.com/api/notifications/stream \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Establishes a persistent Server-Sent Events connection for real-time notifications.
+
+**GET** `/api/notifications/stream`
+
+<Note>
+Requires authentication. The connection remains open and sends events as they occur.
+</Note>
+
+**SSE Event Format:**
+
+```
+data: {"type":"NEW_NOTIFICATION","data":{"id":123,"title":"...","message":"..."}}
+
+```
+
+<ResponseField name="type" type="string">
+  Event type (currently only `NEW_NOTIFICATION`)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Notification object
+  <Expandable title="properties">
+    <ResponseField name="id" type="number">
+      Notification unique identifier
+    </ResponseField>
+    <ResponseField name="user_id" type="number">
+      Recipient user ID
+    </ResponseField>
+    <ResponseField name="title" type="string">
+      Notification title
+    </ResponseField>
+    <ResponseField name="message" type="string">
+      Notification message body
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      Notification type: `assignment`, `feedback`, `feedback_read`, `system`, `plan`, `risk`
+    </ResponseField>
+    <ResponseField name="related_id" type="number">
+      ID of related entity (assignment ID, feedback ID, etc.)
+    </ResponseField>
+    <ResponseField name="is_read" type="boolean">
+      Whether the notification has been read
+    </ResponseField>
+    <ResponseField name="created_at" type="string">
+      ISO 8601 timestamp of notification creation
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Connection Management
+
+The server maintains a map of active SSE connections per user. Multiple browser tabs/devices can connect simultaneously, and all will receive notifications.
+
+**Client reconnection logic:**
+
+```javascript
+let eventSource;
+
+function connectSSE() {
+  eventSource = new EventSource('/api/notifications/stream', {
+    withCredentials: true
+  });
+  
+  eventSource.onmessage = handleNotification;
+  
+  eventSource.onerror = () => {
+    eventSource.close();
+    setTimeout(connectSSE, 5000); // Reconnect after 5s
+  };
+}
+
+connectSSE();
+```
+
+<Info>
+The server sends a keep-alive comment (`: connected\n\n`) upon connection to prevent timeouts.
+</Info>
+
+## REST Endpoints
+
+### Get Notifications
+
+<RequestExample>
+```bash cURL
+curl https://api.kairo.com/api/notifications \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Retrieves the most recent notifications (up to 30) and unread count for the authenticated user.
+
+**GET** `/api/notifications`
+
+<ResponseExample>
+```json Response
+{
+  "notifications": [
+    {
+      "id": 123,
+      "user_id": 42,
+      "title": "Nueva actividad: Database Design Project",
+      "message": "Tu TL Maria Garcia publicó una nueva actividad.",
+      "type": "assignment",
+      "related_id": 789,
+      "is_read": false,
+      "created_at": "2024-03-14T10:00:00Z"
+    },
+    {
+      "id": 122,
+      "user_id": 42,
+      "title": "Feedback Recibido",
+      "message": "Great progress on your last assignment!",
+      "type": "feedback",
+      "related_id": 456,
+      "is_read": true,
+      "created_at": "2024-03-13T15:30:00Z"
+    }
+  ],
+  "unread": 1
+}
+```
+</ResponseExample>
+
+<ResponseField name="notifications" type="array">
+  Array of up to 30 most recent notifications, ordered by creation date (newest first)
+</ResponseField>
+
+<ResponseField name="unread" type="number">
+  Count of unread notifications
+</ResponseField>
+
+### Mark All as Read
+
+<RequestExample>
+```bash cURL
+curl -X POST https://api.kairo.com/api/notifications/read \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Marks all of the user's notifications as read.
+
+**POST** `/api/notifications/read`
+
+<ResponseExample>
+```json Response
+{
+  "success": true
+}
+```
+</ResponseExample>
+
+### Delete Notification
+
+<RequestExample>
+```bash cURL
+curl -X DELETE https://api.kairo.com/api/notifications/123 \
+  -H "Cookie: connect.sid=s%3A..."
+```
+</RequestExample>
+
+Deletes a specific notification. Users can only delete their own notifications.
+
+**DELETE** `/api/notifications/:id`
+
+<ParamField path="id" type="number" required>
+  Notification ID to delete
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "deletedId": 123
+}
+```
+
+```json Not Found
+{
+  "error": "Notificación no encontrada o no tienes permisos."
+}
+```
+</ResponseExample>
+
+## Notification Types
+
+### Assignment Notifications
+
+Triggered when a TL creates a new assignment:
+
+```json
+{
+  "title": "Nueva actividad: Database Design Project",
+  "message": "Tu TL Maria Garcia publicó una nueva actividad.",
+  "type": "assignment",
+  "related_id": 789  // assignment ID
+}
+```
+
+Both the coders (who receive the assignment) and the TL (confirmation) receive notifications.
+
+### Feedback Notifications
+
+Sent when TL provides feedback to a coder:
+
+```json
+{
+  "title": "Nuevo Feedback",
+  "message": "Great progress on your last assignment!",
+  "type": "feedback",
+  "related_id": 456  // feedback ID
+}
+```
+
+### Feedback Read Notifications
+
+Sent to TL when a coder marks their feedback as read:
+
+```json
+{
+  "title": "Feedback Leído",
+  "message": "John Doe ha leído tu feedback: 'Great progress on your last...",
+  "type": "feedback_read",
+  "related_id": 456  // feedback ID
+}
+```
+
+### System Notifications
+
+General system messages, announcements, or automated alerts:
+
+```json
+{
+  "title": "Sistema Actualizado",
+  "message": "Nueva funcionalidad disponible: Seguimiento de ejercicios.",
+  "type": "system",
+  "related_id": null
+}
+```
+
+### Plan Notifications
+
+Notifications about learning plan generation or updates:
+
+```json
+{
+  "title": "Plan Generado",
+  "message": "Tu plan interpretivo está listo. Comienza hoy!",
+  "type": "plan",
+  "related_id": 123  // plan ID
+}
+```
+
+### Risk Notifications
+
+Alerts when risk flags are detected:
+
+```json
+{
+  "title": "Alerta de Riesgo",
+  "message": "Tu promedio ha bajado en las últimas 2 semanas.",
+  "type": "risk",
+  "related_id": 999  // risk flag ID
+}
+```
+
+## Programmatic Notification Sending
+
+The `notificationService.js` provides a helper function for sending notifications:
+
+```javascript
+import { notifyUser } from '../services/notificationService.js';
+
+// Send a notification
+await notifyUser(
+  userId,           // number: recipient user ID
+  'Title',          // string: notification title
+  'Message body',   // string: notification message
+  'assignment',     // string: notification type
+  789               // number|null: related entity ID
+);
+```
+
+**This function:**
+1. Inserts the notification into the `notifications` table
+2. Dispatches it via SSE to all connected clients for that user
+3. Returns the created notification object
+
+**Example from assignment creation:**
+
+```javascript
+for (const coder of coderResult.rows) {
+  await notifyUser(
+    coder.id,
+    `Nueva actividad: ${title}`,
+    `Tu TL ${tlName} publicó una nueva actividad.`,
+    'assignment',
+    assignmentId
+  );
+}
+```
+
+## Integration with Assignments
+
+The Assignments API automatically sends notifications when:
+
+1. **TL creates assignment**: Notifies all targeted coders + TL confirmation
+2. **Coder marks feedback as read**: Notifies the TL who wrote the feedback
+
+These integrations use the `notifyUser()` service function internally.
+
+## Client Implementation Example
+
+<CodeGroup>
+```javascript React
+import { useEffect, useState } from 'react';
+
+function useNotifications() {
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    // Fetch initial notifications
+    fetch('/api/notifications', { credentials: 'include' })
+      .then(res => res.json())
+      .then(data => {
+        setNotifications(data.notifications);
+        setUnreadCount(data.unread);
+      });
+
+    // Establish SSE connection
+    const eventSource = new EventSource('/api/notifications/stream', {
+      withCredentials: true
+    });
+
+    eventSource.onmessage = (event) => {
+      const payload = JSON.parse(event.data);
+      
+      if (payload.type === 'NEW_NOTIFICATION') {
+        setNotifications(prev => [payload.data, ...prev]);
+        setUnreadCount(prev => prev + 1);
+      }
+    };
+
+    return () => eventSource.close();
+  }, []);
+
+  const markAllRead = async () => {
+    await fetch('/api/notifications/read', {
+      method: 'POST',
+      credentials: 'include'
+    });
+    setUnreadCount(0);
+  };
+
+  return { notifications, unreadCount, markAllRead };
+}
+```
+
+```javascript Vanilla JS
+let notifications = [];
+let unreadCount = 0;
+
+// Initial fetch
+fetch('/api/notifications', { credentials: 'include' })
+  .then(res => res.json())
+  .then(data => {
+    notifications = data.notifications;
+    unreadCount = data.unread;
+    renderNotifications();
+  });
+
+// SSE connection
+const eventSource = new EventSource('/api/notifications/stream', {
+  withCredentials: true
+});
+
+eventSource.onmessage = (event) => {
+  const payload = JSON.parse(event.data);
+  
+  if (payload.type === 'NEW_NOTIFICATION') {
+    notifications.unshift(payload.data);
+    unreadCount++;
+    renderNotifications();
+    showToast(payload.data.title);
+  }
+};
+
+function markAllRead() {
+  fetch('/api/notifications/read', {
+    method: 'POST',
+    credentials: 'include'
+  }).then(() => {
+    unreadCount = 0;
+    renderNotifications();
+  });
+}
+```
+</CodeGroup>
+
+## Error Responses
+
+<ResponseExample>
+```json 401 Unauthorized
+{
+  "error": "Authentication required"
+}
+```
+
+```json 404 Not Found (Delete)
+{
+  "error": "Notificación no encontrada o no tienes permisos."
+}
+```
+
+```json 500 Internal Server Error
+{
+  "error": "Error al cargar notificaciones."
+}
+```
+</ResponseExample>
+
+## Database Schema
+
+Notifications are stored in the `notifications` table:
+
+```sql
+CREATE TABLE notifications (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id),
+  title VARCHAR(255) NOT NULL,
+  message TEXT NOT NULL,
+  type VARCHAR(50) NOT NULL,
+  related_id INTEGER,
+  is_read BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+<Info>
+The system keeps only the 30 most recent notifications per user in API responses, but all notifications remain in the database unless explicitly deleted.
+</Info>
+
+## Best Practices
+
+1. **Always establish SSE connection** when user logs in for real-time updates
+2. **Implement reconnection logic** with exponential backoff
+3. **Fetch initial notifications** via REST before establishing SSE
+4. **Show toast/banner** for new notifications received via SSE
+5. **Mark as read** when user views notification panel
+6. **Handle offline gracefully** - queue actions and retry when reconnected

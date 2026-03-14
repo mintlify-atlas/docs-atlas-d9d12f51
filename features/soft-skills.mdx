@@ -1,0 +1,350 @@
+---
+title: Soft Skills Assessment
+description: The 5 soft skills dimensions, learning style identification, and their impact on personalized learning plans
+icon: 'brain'
+---
+
+Kairo's soft skills assessment is a comprehensive 30-question diagnostic that every student completes during onboarding. It identifies both the student's learning style and their proficiency across five critical soft skills dimensions.
+
+## The 5 Soft Skills Dimensions
+
+Every student is assessed on a **1-5 scale** across five dimensions that directly impact technical learning success:
+
+<CardGroup cols={2}>
+  <Card title="Autonomy" icon="person-walking">
+    Ability to research, decide, and execute tasks independently without explicit guidance.
+  </Card>
+  <Card title="Time Management" icon="clock">
+    Capacity to plan, prioritize, and execute tasks within defined time constraints.
+  </Card>
+  <Card title="Problem Solving" icon="puzzle-piece">
+    Logical thinking, debugging skills, and ability to break down complex challenges.
+  </Card>
+  <Card title="Communication" icon="comments">
+    Technical writing, documentation, and ability to explain concepts clearly.
+  </Card>
+  <Card title="Teamwork" icon="users">
+    Collaboration, peer review, and constructive feedback in team environments.
+  </Card>
+</CardGroup>
+
+### Database Schema
+
+Soft skills data is stored in the `soft_skills_assessment` table:
+
+```sql
+-- From database/schema.sql:86-101
+CREATE TABLE soft_skills_assessment (
+  id SERIAL PRIMARY KEY,
+  coder_id INT NOT NULL UNIQUE,
+  autonomy INT NOT NULL CHECK (autonomy BETWEEN 1 AND 5),
+  time_management INT NOT NULL CHECK (time_management BETWEEN 1 AND 5),
+  problem_solving INT NOT NULL CHECK (problem_solving BETWEEN 1 AND 5),
+  communication INT NOT NULL CHECK (communication BETWEEN 1 AND 5),
+  teamwork INT NOT NULL CHECK (teamwork BETWEEN 1 AND 5),
+  learning_style learning_style_enum NOT NULL,
+  raw_answers JSONB,
+  assessed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (coder_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+<Info>
+The `raw_answers` JSONB field preserves the complete diagnostic results, allowing future re-analysis or algorithm improvements without requiring students to retake the assessment.
+</Info>
+
+## Learning Style Identification
+
+The assessment uses a hybrid approach combining three established pedagogical models:
+
+### VARK Model (Questions 1-6)
+
+Identifies sensory channel preferences:
+
+- **Visual (V)**: Learns best with diagrams, charts, mind maps, color-coding
+- **Auditory (A)**: Learns best through verbal explanations, podcasts, discussions
+- **Reading/Writing (R)**: Learns best with documentation, articles, written summaries
+- **Kinesthetic (K)**: Learns best through hands-on practice, real exercises, building
+
+### Felder-Silverman ILS (Questions 7-20)
+
+Assesses four learning style dimensions:
+
+- **Active vs. Reflective**: Jump into practice vs. think first
+- **Sensing vs. Intuitive**: Concrete facts vs. abstract concepts
+- **Visual vs. Verbal**: Graphics vs. text-based information
+- **Sequential vs. Global**: Step-by-step vs. big-picture understanding
+
+### Kolb's Experiential Learning (Questions 21-30)
+
+Measures learning through four modes:
+
+- **Concrete Experience (CE)**: Learning by feeling and direct experience
+- **Reflective Observation (RO)**: Learning by watching and reflecting
+- **Abstract Conceptualization (AC)**: Learning through logic and theories
+- **Active Experimentation (AE)**: Learning by trying and innovating
+
+```javascript
+// From frontend/src/services/onboarding-data.js:7
+export const ONBOARDING_DATA = [
+  /* BLOCK 1 — Sensory Channels (VARK) */
+  {
+    blockId: 1,
+    title: { es: 'Canales Sensoriales', en: 'Sensory Channels' },
+    questions: [
+      {
+        id: 1,
+        text: {
+          es: '¿Cuando aprendes algo nuevo, qué te resulta más útil?',
+          en: 'When you learn something new, what do you find most helpful?'
+        },
+        options: [
+          { id: 'q1o1', text: { es: 'Ver diagramas, esquemas...' }, score: 'V' },
+          { id: 'q1o2', text: { es: 'Escuchar explicación oral...' }, score: 'A' },
+          { id: 'q1o3', text: { es: 'Leer un manual, artículo...' }, score: 'R' },
+          { id: 'q1o4', text: { es: 'Practicarlo directamente...' }, score: 'K' }
+        ]
+      }
+      // ... 29 more questions
+    ]
+  }
+];
+```
+
+<Tip>
+The diagnostic is available in **Spanish and English**. All questions and options use the `{ es, en }` format for internationalization.
+</Tip>
+
+## How Soft Skills Integrate with Technical Reinforcement
+
+Soft skills scores directly influence how the AI structures learning activities:
+
+### Autonomy Impact
+
+| Score | Activity Adaptation |
+|-------|---------------------|
+| 1-2 (Low) | Very detailed step-by-step instructions, 3 progressive hints per exercise |
+| 3 (Medium) | Moderate scaffolding with checkpoints, 2 concise hints |
+| 4-5 (High) | Minimal guidance, research-based tasks, 1 hint (student discovers the rest) |
+
+```python
+# From backend-python/app/services/prompt_builder.py:482-484
+autonomy = ss.get("autonomy", 3)
+hint_count = 3 if autonomy <= 2 else 2 if autonomy == 3 else 1
+```
+
+### Time Management Impact
+
+Students with low time management scores (≤2/5) receive:
+
+- Activities explicitly divided into time blocks (e.g., "15 min: research, 20 min: implementation, 10 min: documentation")
+- Pomodoro-timed exercises with strict deadlines
+- Daily planning micro-activities
+
+```python
+# From backend-python/app/services/prompt_builder.py:136-140
+if skills["time_management"] < 3:
+    rules.append("Divide cada actividad en bloques de tiempo explícitos.")
+```
+
+### Problem Solving Impact
+
+Low problem-solving scores trigger:
+
+- Progressive hint systems in debugging exercises
+- Guided comments in starter code
+- Error analysis activities with structured frameworks
+
+### Communication Impact
+
+Students needing communication practice get:
+
+- Daily README writing micro-tasks
+- "Explain this concept in 3 sentences" exercises
+- Technical documentation activities
+
+### Teamwork Impact
+
+Low teamwork scores include:
+
+- At least one collaborative activity per week
+- Peer code review exercises
+- Pair programming tasks
+
+## Impact on Learning Plan Generation
+
+The AI always **targets the weakest soft skill** with a mandatory 20-minute daily activity:
+
+```python
+# From backend-python/app/services/prompt_builder.py:115-117
+def _get_weakest_skill(skills: Dict) -> Tuple[str, int]:
+    """Returns (skill_key, score) for the lowest-scoring soft skill."""
+    return min(skills.items(), key=lambda x: x[1])
+```
+
+For example, if a student scores:
+
+- Autonomy: 4/5
+- Time Management: 2/5 ← **Weakest**
+- Problem Solving: 3/5
+- Communication: 4/5
+- Teamwork: 3/5
+
+Their learning plan will include **daily 20-minute time management exercises** alongside technical activities:
+
+```json
+{
+  "soft_skill_activity": {
+    "title": "Planifica tu día técnico con Pomodoros",
+    "skill": "time_management",
+    "description": "Divide las 3 tareas del día en bloques de 25 minutos. Marca los que completes.",
+    "duration_minutes": 20,
+    "reflection_prompt": "¿Qué bloques tomaron más tiempo del esperado y por qué?"
+  }
+}
+```
+
+## Learning Style Application
+
+The learning style determines the **format of every technical activity** in the plan:
+
+### Visual Learners
+
+```python
+# From backend-python/app/services/prompt_builder.py:9-14
+"visual": {
+    "tech_format": (
+        "Prioriza diagramas, mapas mentales y esquemas visuales. "
+        "Sugiere tutoriales en video (YouTube, Platzi, freeCodeCamp). "
+        "Usa comparaciones visuales: tablas lado a lado, flujos de proceso."
+    )
+}
+```
+
+**Example Activity**: "Crea un diagrama ER visual de estas tres tablas usando draw.io"
+
+### Kinesthetic Learners
+
+```python
+"kinesthetic": {
+    "tech_format": (
+        "Prioriza retos de código, debugging de bugs reales y mini-proyectos funcionales. "
+        "Cada actividad debe terminar con algo que corra: un script, una consulta, un componente. "
+        "Usa Replit, SQLFiddle, CodePen. El coder escribe código desde el minuto 1."
+    )
+}
+```
+
+**Example Activity**: "Construye un script ejecutable que consulte y filtre datos de una API real"
+
+### Reading/Writing Learners
+
+```python
+"reading": {
+    "tech_format": (
+        "Sugiere documentación oficial: MDN, Python Docs, PostgreSQL Docs, W3Schools. "
+        "Propón escritura técnica: resume el concepto con tus propias palabras, "
+        "crea un README, escribe un mini-tutorial."
+    )
+}
+```
+
+**Example Activity**: "Lee la documentación de PostgreSQL JOINs y escribe un resumen de 200 palabras con ejemplos"
+
+### Auditory Learners
+
+```python
+"auditory": {
+    "tech_format": (
+        "Sugiere podcasts técnicos y videos con explicaciones orales detalladas. "
+        "Propón rubber duck debugging: explica el problema en voz alta antes de resolverlo."
+    )
+}
+```
+
+**Example Activity**: "Escucha este podcast sobre optimización SQL y grábate explicando 3 conceptos clave"
+
+### Mixed Learners
+
+```python
+"mixed": {
+    "tech_format": (
+        "Combina en cada actividad: video corto de contexto + documentación escrita + ejercicio práctico. "
+        "Alterna lectura, práctica y visualización."
+    )
+}
+```
+
+## Viewing Soft Skills in the Dashboard
+
+Students can see their soft skills profile in the dashboard:
+
+```javascript
+// From backend-node/src/controllers/coderControllers.js:152-164
+// Overall soft skills average (1–5) → displayed in the stat ring
+let softSkillsAverage = null;
+if (softSkills) {
+  const vals = [
+    softSkills.autonomy,
+    softSkills.time_management,
+    softSkills.problem_solving,
+    softSkills.communication,
+    softSkills.teamwork
+  ].filter((v) => v !== null && v !== undefined);
+  softSkillsAverage = vals.length
+    ? parseFloat((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2))
+    : null;
+}
+```
+
+The dashboard displays:
+
+- Individual scores for each dimension (1-5)
+- Overall average soft skills score
+- Identified learning style
+- Assessment completion date
+
+<Note>
+Soft skills are assessed **only once** during initial onboarding. The scores remain constant throughout the bootcamp, while learning plans continuously adapt to changing academic performance.
+</Note>
+
+## Skill-Specific Exercise Library
+
+The AI uses predefined exercise frameworks for each soft skill:
+
+```python
+# From backend-python/app/services/prompt_builder.py:78-104
+SKILL_EXERCISES = {
+    "autonomy": (
+        "Actividades sin guía explícita: el coder investiga, decide y ejecuta solo. "
+        "Ej: 'investiga cómo resolver X usando solo la documentación oficial'"
+    ),
+    "time_management": (
+        "Actividades con bloques de tiempo definidos y límites estrictos. "
+        "Ej: 'resuelve este ejercicio en exactamente 25 min (Pomodoro)'"
+    ),
+    "problem_solving": (
+        "Debugging, análisis de errores y desafíos lógicos con pistas progresivas. "
+        "Ej: 'encuentra los bugs en este código sin ver la solución'"
+    ),
+    "communication": (
+        "Documentación y explicación técnica escrita o verbal. "
+        "Ej: 'escribe el README de tu ejercicio de hoy en 5 min'"
+    ),
+    "teamwork": (
+        "Revisión entre pares y colaboración activa. "
+        "Ej: 'revisa el código de un compañero y escríbele feedback concreto'"
+    )
+}
+```
+
+## Related Features
+
+<CardGroup cols={2}>
+  <Card title="AI Learning Plans" href="/features/ai-learning-plans" icon="brain-circuit">
+    How soft skills data powers personalized plan generation
+  </Card>
+  <Card title="Analytics Dashboard" href="/features/analytics-dashboard" icon="chart-mixed">
+    Team Leader view of soft skills across their clan
+  </Card>
+</CardGroup>

@@ -1,0 +1,484 @@
+---
+title: 'Deployment Setup'
+description: 'Step-by-step guide to deploy and run the Kairo Learning Platform'
+icon: 'rocket'
+---
+
+This guide walks you through deploying the complete Kairo Learning Platform, which consists of three main components: a Node.js backend (API Gateway), a Python backend (AI microservice), and a frontend application.
+
+## Prerequisites
+
+Before you begin, ensure you have the following installed and configured:
+
+<CardGroup cols={2}>
+  <Card title="Node.js" icon="node-js">
+    **Version 16.x or higher**
+    
+    Required for the Express.js API Gateway
+  </Card>
+  
+  <Card title="Python" icon="python">
+    **Version 3.9 or higher**
+    
+    Required for the FastAPI AI microservice
+  </Card>
+  
+  <Card title="PostgreSQL" icon="database">
+    **Version 14 or higher**
+    
+    Managed through Supabase
+  </Card>
+  
+  <Card title="Git" icon="git">
+    **Version control**
+    
+    To clone the repository
+  </Card>
+</CardGroup>
+
+<Warning>
+The Kairo platform requires **all three components** (Node backend, Python backend, and Frontend) to be running simultaneously for full functionality.
+</Warning>
+
+## Architecture Overview
+
+The platform uses a hybrid architecture:
+
+- **backend-node**: Express.js API Gateway handling business logic, authentication, and user management
+- **backend-python**: FastAPI AI microservice for LLM inference and personalized learning plan generation
+- **frontend**: Multi-page application using Vanilla JavaScript and Bootstrap 5
+- **database**: PostgreSQL database hosted on Supabase with Row Level Security (RLS)
+
+---
+
+## Installation Steps
+
+<Steps>
+  <Step title="Clone the Repository">
+    Clone the Kairo Learning Platform repository to your local machine:
+    
+    ```bash
+    git clone https://github.com/Riwi-Project-C6/Learning-Platform.git
+    cd Learning-Platform
+    ```
+  </Step>
+
+  <Step title="Set Up the Database">
+    Create a PostgreSQL database on Supabase:
+    
+    1. Create a free account at [supabase.com](https://supabase.com)
+    2. Create a new project
+    3. Navigate to the SQL Editor
+    4. Run the schema creation script:
+    
+    ```bash
+    # Execute schema.sql in Supabase SQL Editor
+    # Located at: database/schema.sql
+    ```
+    
+    5. Run the RLS policies script:
+    
+    ```bash
+    # Execute rls_policies.sql in Supabase SQL Editor
+    # Located at: database/rls_policies.sql
+    ```
+    
+    6. Run any necessary migrations:
+    
+    ```bash
+    # Execute migration files in order from database/migrations/
+    # Example: 001_add_clans_and_priority_and_notifications.sql
+    ```
+    
+    <Info>
+    See the [Database Setup](/deployment/database) guide for detailed schema information.
+    </Info>
+  </Step>
+
+  <Step title="Configure Environment Variables">
+    Create environment files for both backends:
+    
+    ### Node.js Backend (.env)
+    
+    Create `backend-node/.env` with the following configuration:
+    
+    ```env
+    # SERVER CONFIGURATION
+    PORT=3000
+    NODE_ENV=development
+    
+    # SECURITY & SESSIONS
+    SESSION_SECRET=your_session_secret
+    
+    # DATABASE (POSTGRESQL - SUPABASE)
+    DB_HOST=your_host
+    DB_PORT=5432
+    DB_NAME=your_name
+    DB_USER=postgres.your_user
+    DB_PASSWORD=your_password
+    DATABASE_URL=your_database_url
+    
+    # SUPABASE CONFIG
+    SUPABASE_URL=your_supabase_url
+    SUPABASE_ANON_KEY=your_anon_key
+    
+    # FRONTEND CONNECTION
+    FRONTEND_URL=http://127.0.0.1:5500/frontend
+    
+    # PYTHON CONNECTION
+    PYTHON_API_URL=http://localhost:8000
+    
+    # SOCIAL AUTH - GITHUB
+    GITHUB_CLIENT_ID=your_client
+    GITHUB_CLIENT_SECRET=your_client_secret
+    
+    # SOCIAL AUTH - GOOGLE
+    GOOGLE_CLIENT_ID=your_client
+    GOOGLE_CLIENT_SECRET=your_client_secret
+    
+    # AUTHENTICATION SMTP
+    SMTP_HOST=smtp.gmail.com
+    SMTP_PORT=465
+    SMTP_SECURE=true
+    SMTP_USER=your_email
+    SMTP_PASS=your_app_password
+    SMTP_FROM="Kairo <your_email>"
+    
+    # API KEY AI
+    RIWI_IA_KEY=your_ia_key
+    ```
+    
+    ### Python Backend (.env)
+    
+    Create `backend-python/.env` with the following configuration:
+    
+    ```env
+    # PYTHON CONFIGURATION
+    PORT=8000
+    ENV=development
+    
+    # OPENAI
+    OPENAI_API_KEY=your_api_key
+    
+    # MODEL IA
+    MODEL_NAME=llama-3.3-70b-versatile
+    
+    # SUPABASE CONFIG
+    SUPABASE_URL=your_supabase_url
+    SUPABASE_SERVICE_KEY=your_service_key
+    
+    # BACKEND NODE PORT
+    NODE_URL=http://localhost:3000
+    
+    # FRONTEND PORT
+    FRONTEND_URL=http://localhost:5500
+    ```
+    
+    <Warning>
+    **Never commit `.env` files to version control.** These files contain sensitive credentials.
+    </Warning>
+    
+    <Info>
+    See the [Configuration Reference](/deployment/configuration) for detailed information about each environment variable.
+    </Info>
+  </Step>
+
+  <Step title="Install Node.js Dependencies">
+    Navigate to the Node.js backend directory and install dependencies:
+    
+    ```bash
+    cd backend-node
+    npm install
+    ```
+    
+    Expected packages include:
+    - `express` (^5.2.1) - Web framework
+    - `@supabase/supabase-js` (^2.98.0) - Supabase client
+    - `pg` (^8.18.0) - PostgreSQL client
+    - `bcrypt` (^6.0.0) - Password hashing
+    - `passport` (^0.7.0) - Authentication
+    - `nodemailer` (^6.10.1) - Email sending
+    - And more...
+  </Step>
+
+  <Step title="Install Python Dependencies">
+    Navigate to the Python backend directory and set up a virtual environment:
+    
+    <Tabs>
+      <Tab title="Linux/macOS">
+        ```bash
+        cd backend-python
+        python3 -m venv env
+        source env/bin/activate
+        pip install -r requirements.txt
+        ```
+      </Tab>
+      
+      <Tab title="Windows PowerShell">
+        ```powershell
+        cd backend-python
+        python -m venv env
+        env\Scripts\Activate.ps1
+        pip install -r requirements.txt
+        ```
+      </Tab>
+      
+      <Tab title="Windows CMD">
+        ```cmd
+        cd backend-python
+        python -m venv env
+        env\Scripts\activate.bat
+        pip install -r requirements.txt
+        ```
+      </Tab>
+    </Tabs>
+    
+    Expected packages include:
+    - `fastapi` (0.115.0) - Modern web framework
+    - `uvicorn` (0.30.6) - ASGI server
+    - `supabase` (2.7.4) - Supabase client
+    - `groq` (1.1.1) - Groq LLM client
+    - `sentence-transformers` (3.0.1) - Embeddings
+    - `torch` (2.4.1) - Machine learning
+    - And more...
+  </Step>
+
+  <Step title="Start the Services">
+    You need to run all three components simultaneously. Open **three separate terminal windows**:
+    
+    ### Terminal 1: Node.js Backend (The Orchestrator)
+    
+    ```bash
+    cd backend-node
+    npm run dev
+    ```
+    
+    **Expected output:**
+    ```
+    ------------------------------------------------------------
+    ✅ DATABASE HANDSHAKE SUCCESSFUL
+    ------------------------------------------------------------
+       Instance : postgres
+       User     : postgres.your_project
+       Version  : PostgreSQL 14.x
+    ------------------------------------------------------------
+    🚀 KAIRO API GATEWAY STARTED SUCCESSFULLY
+    📡 Port: 3000
+    🌍 Environment: development
+    ```
+    
+    <Info>
+    The Node.js backend runs on port **3000** by default.
+    </Info>
+    
+    ### Terminal 2: Python Backend (The AI Brain)
+    
+    ```bash
+    cd backend-python
+    source env/bin/activate  # On Windows: env\Scripts\Activate.ps1
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ```
+    
+    **Expected output:**
+    ```
+    INFO:     Will watch for changes in these directories: ['/path/to/backend-python']
+    INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+    INFO:     Started reloader process [12345] using StatReload
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      Kairo AI Service v2.2  |  starting
+      LLM model  : llama-3.3-70b-versatile
+      Embeddings : ✓ all-MiniLM-L6-v2 (384d)
+      Env        : development
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    INFO:     Application startup complete.
+    ```
+    
+    <Info>
+    The Python backend runs on port **8000** by default.
+    </Info>
+    
+    ### Terminal 3: Frontend (The Interface)
+    
+    The frontend is a static site that can be served using VS Code Live Server or any static file server:
+    
+    <Tabs>
+      <Tab title="VS Code Live Server (Recommended)">
+        1. Install the [Live Server extension](https://marketplace.visualstudio.com/items?itemName=ritwickdey.LiveServer)
+        2. Open the `frontend` folder in VS Code
+        3. Right-click on `index.html` and select "Open with Live Server"
+        4. The site will open at `http://127.0.0.1:5500`
+      </Tab>
+      
+      <Tab title="npx serve">
+        ```bash
+        cd frontend
+        npx serve -p 5500
+        ```
+      </Tab>
+      
+      <Tab title="Python HTTP Server">
+        ```bash
+        cd frontend
+        python3 -m http.server 5500
+        ```
+      </Tab>
+    </Tabs>
+    
+    <Info>
+    The frontend should run on port **5500** to match the CORS configuration in both backends.
+    </Info>
+  </Step>
+
+  <Step title="Verify the Installation">
+    Test that all services are running correctly:
+    
+    ### Check Node.js Backend
+    ```bash
+    curl http://localhost:3000/health
+    ```
+    
+    ### Check Python Backend
+    ```bash
+    curl http://localhost:8000/health
+    ```
+    
+    Expected response:
+    ```json
+    {
+      "status": "online",
+      "service": "Kairo AI Engine",
+      "model": "llama-3.3-70b-versatile",
+      "embeddings": "all-MiniLM-L6-v2",
+      "environment": "development"
+    }
+    ```
+    
+    ### Access the Frontend
+    Open your browser and navigate to:
+    ```
+    http://127.0.0.1:5500
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Troubleshooting
+
+### Database Connection Issues
+
+If you see database connection errors:
+
+```
+❌ DATABASE CONNECTION FAILED
+   Error Code : ETIMEDOUT
+   Message    : Connection timeout
+```
+
+**Checklist:**
+- Verify your Supabase project is active
+- Check that `DATABASE_URL` or individual `DB_*` variables are correctly set
+- For Supabase, ensure the host format is: `aws-1-us-east-1.pooler.supabase.com`
+- Verify your network allows outbound connections to port 5432
+- For local PostgreSQL, set `DB_SSL=false`
+
+### Python Backend Not Starting
+
+If the Python backend fails to start:
+
+```
+ModuleNotFoundError: No module named 'fastapi'
+```
+
+**Solution:**
+- Ensure the virtual environment is activated: `source env/bin/activate`
+- Reinstall dependencies: `pip install -r requirements.txt`
+
+### CORS Errors in Browser
+
+If you see CORS errors in the browser console:
+
+```
+Access to fetch at 'http://localhost:3000' from origin 'http://127.0.0.1:5500' has been blocked by CORS policy
+```
+
+**Solution:**
+- Ensure `FRONTEND_URL=http://127.0.0.1:5500/frontend` is set in `backend-node/.env`
+- Ensure `FRONTEND_URL=http://localhost:5500` is set in `backend-python/.env`
+- Restart both backend services after changing environment variables
+
+### AI Service Not Responding
+
+If AI features don't work:
+
+**Checklist:**
+- Verify `OPENAI_API_KEY` is set in `backend-python/.env`
+- Check that `PYTHON_API_URL=http://localhost:8000` is set in `backend-node/.env`
+- Ensure the Python backend is running and accessible
+- Check the Python backend logs for errors
+
+---
+
+## Production Deployment
+
+For production deployment, additional considerations are required:
+
+<Warning>
+**Security Checklist:**
+- Set `NODE_ENV=production` in Node.js backend
+- Set `ENV=production` in Python backend  
+- Use strong, randomly generated values for `SESSION_SECRET`
+- Enable HTTPS/TLS for all services
+- Restrict CORS origins to your production domain only
+- Use environment-specific Supabase projects
+- Enable connection pooling for PostgreSQL
+- Set up proper logging and monitoring
+- Use a process manager like PM2 for Node.js
+- Use a production ASGI server configuration for Python
+</Warning>
+
+### Recommended Production Setup
+
+<CardGroup cols={2}>
+  <Card title="Node.js Backend" icon="server">
+    - Deploy to services like Railway, Render, or AWS
+    - Use PM2 for process management
+    - Set up health check endpoints
+    - Configure rate limiting
+  </Card>
+  
+  <Card title="Python Backend" icon="brain">
+    - Deploy to services that support Python/FastAPI
+    - Use Gunicorn + Uvicorn workers
+    - Configure worker count based on CPU cores
+    - Set up request timeout limits
+  </Card>
+  
+  <Card title="Frontend" icon="window">
+    - Deploy to Vercel, Netlify, or Cloudflare Pages
+    - Enable CDN caching
+    - Configure proper security headers
+    - Set up custom domain
+  </Card>
+  
+  <Card title="Database" icon="database">
+    - Use Supabase production tier
+    - Enable connection pooling
+    - Set up automated backups
+    - Configure RLS policies thoroughly
+  </Card>
+</CardGroup>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="sliders" href="/deployment/configuration">
+    Learn about all available environment variables and configuration options
+  </Card>
+  
+  <Card title="Database Schema" icon="database" href="/deployment/database">
+    Understand the database structure, tables, and relationships
+  </Card>
+</CardGroup>
